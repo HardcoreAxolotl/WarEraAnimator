@@ -157,16 +157,23 @@ Read this file at the start of a version, not the old conversations. Tick a box 
 
 **Goal:** a whole war with a few clicks.
 
-- [ ] `animation/attack_plan.hpp`: `plan_attack(world, attackers, targets, settings)`. A pure function: owners in, a list of captures
+- [x] `animation/attack_plan.hpp`: `plan_attack(world, attackers, targets, settings)`. A pure function: owners in, a list of captures
   with frames out. The land spreads from the border, over neighbors and sea links.
-- [ ] Many against one: every region goes to the attacker with the shortest way to it. Not enough land for all: those with the
+- [x] Many against one: every region goes to the attacker with the shortest way to it. Not enough land for all: those with the
   longest border take part, until nothing is left. The capital falls last.
-- [ ] Settings: how long, how much of the land (a part or all), order (from the border, big first, random but fixed),
+- [x] Settings: how long, how much of the land (a part or all), order (from the border, big first, random but fixed),
   with tanks, ships, jets, cards.
-- [ ] Region against region: one attack arc, one capture, from the shared border or over the sea.
-- [ ] Pushed back: `Capture::pushed_back`. The color floods in and goes out again. Also "taken back later".
-- [ ] An attack is one thing in the scene (`Campaign`, with an id): its captures, groups and cards can be changed, moved and removed together.
-- [ ] A window before it is made: a small list of what will happen and a preview of the colors on the map.
+- [x] Region against region: one attack arc, one capture, from the shared border or over the sea.
+- [x] Pushed back: `Capture::pushed_back`. The color floods in and goes out again. Also "taken back later".
+- [x] An attack is one thing in the scene (`Campaign`, with an id): its captures, groups and cards can be changed, moved and removed together.
+- [x] A window before it is made: a small list of what will happen and a preview of the colors on the map.
+
+- [x] The cards that come with a loaded world can be changed (they were only drawn before): click one and "Change this card",
+  double-click it, or "Make the cards in the picture my own" in the World window. `MapLayer::own_cards` hides the drawn one.
+- [x] The default film shows an attack that is pushed back: Algeria against Fezzan.
+
+How it is built: `animation/attack_plan.cpp` decides who takes what and when, and `editor/attacks.cpp` makes the captures, tanks,
+ships, jets and cards. All of them are linked to the campaign (1.3), so moving it moves everything. Project files are version 9 now.
 
 **Tests:** two countries, five against one, not enough land, islands, a country without a border, the same seed twice.
 **Done when:** Ctrl+click on three countries, right click on a fourth, and a believable war plays.

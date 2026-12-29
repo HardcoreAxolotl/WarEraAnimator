@@ -13,6 +13,7 @@
 #include "editor/ui.hpp"
 #include "group_render.hpp"
 #include "include/core/SkCanvas.h"
+#include "include/core/SkFont.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPathBuilder.h"
 #include "map.hpp"
@@ -100,6 +101,15 @@ void select_box(Editor& editor, const SkRect& box, bool has_map) {
 
 }  // namespace
 
+// The region of the battle whose card from the world is here, or nothing.
+std::string card_at(const Editor& editor, SkPoint point) {
+    std::string found;
+    for (const MapCard& card : map_cards(*editor.assets.world, editor.scene, editor.frame)) {
+        if (card.box.contains(point.x(), point.y())) found = editor.assets.world->regions[static_cast<std::size_t>(card.region)].id;
+    }
+    return found;
+}
+
 // It is a part of the preview's picture, and never of the film. The main one is white, and the others are blue. The tint
 // shows what is selected also when the camera is so close that no border is in sight.
 void draw_map_choice(SkCanvas& canvas, const Editor& editor) {
@@ -146,6 +156,50 @@ void draw_map_choice(SkCanvas& canvas, const Editor& editor) {
     draw(blue.detach(), {0.47f, 0.78f, 1, 1});
     draw(bright.detach(), {1, 1, 1, 1});
     canvas.restore();
+    if (editor.map_choice.card.empty() || editor.playing) return;
+    for (const MapCard& card : map_cards(world, editor.scene, editor.frame)) {
+        if (world.regions[static_cast<std::size_t>(card.region)].id != editor.map_choice.card) continue;
+        SkPaint frame;
+        frame.setAntiAlias(true);
+        frame.setStyle(SkPaint::kStroke_Style);
+        frame.setColor4f({0.47f, 0.78f, 1, 1});
+        frame.setStrokeWidth(2.5f * pixel * scale);
+        canvas.drawRoundRect(card.box.makeOutset(3, 3), 8, 8, frame);
+    }
+}
+
+// The land of an attack that is being planned, in the colors of the new owners and with numbers for the order.
+void draw_attack_plan(SkCanvas& canvas, const Editor& editor) {
+    const std::vector<animation::PlannedCapture>& plan = editor.attack_window.plan;
+    if (plan.empty() || !editor.attack_window.open || !editor.assets.world || !editor.scene.map.shown) return;
+    const warera::World& world = *editor.assets.world;
+    const SkMatrix matrix = map_matrix(editor.scene, editor.frame);
+    const warera::Level& level = world.level_for(editor.scene.camera_at(editor.frame).zoom);
+    const float pixel = static_cast<float>(std::min(editor.scene.width, editor.scene.height)) / 720.0f;
+    canvas.save();
+    canvas.concat(matrix);
+    SkPaint paint;
+    for (const animation::PlannedCapture& one : plan) {
+        if (one.back || static_cast<std::size_t>(one.region) >= world.regions.size()) continue;
+        SkColor4f color = country_unit_color(world, editor.scene.map, one.owner);
+        color.fA = 0.7f;
+        paint.setColor4f(color);
+        canvas.drawPath(level.paths[static_cast<std::size_t>(one.region)], paint);
+    }
+    canvas.restore();
+    SkFont font(editor.assets.typeface, 15 * pixel);
+    paint.setAntiAlias(true);
+    int number = 0;
+    for (const animation::PlannedCapture& one : plan) {
+        if (one.back || static_cast<std::size_t>(one.region) >= world.regions.size()) continue;
+        const SkPoint place = matrix.mapPoint(world.regions[static_cast<std::size_t>(one.region)].label);
+        const std::string text = std::to_string(++number);
+        paint.setColor4f({0, 0, 0, 0.75f});
+        canvas.drawCircle(place, 13 * pixel, paint);
+        paint.setColor4f({1, 1, 1, 1});
+        const float width = font.measureText(text.data(), text.size(), SkTextEncoding::kUTF8);
+        canvas.drawString(text.c_str(), place.x() - width / 2, place.y() + 5.4f * pixel, font, paint);
+    }
 }
 
 // In place of the map while there is none: what is going on, and what to do about it.
@@ -250,8 +304,13 @@ void show_preview(Editor& editor, ImTextureID picture) {
         editor.select_after = chosen != 0 && editor.selection().size() > 1 && editor.selection().contains(chosen) ? chosen : 0;
         if (editor.select_after == 0) editor.select(chosen);
         if (has_map && !painting && chosen == 0) {
-            const std::string region = region_at(editor, point);
-            editor.map_choice.click(region, owner_of(editor, region), ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+            const bool twice = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+            if (const std::string card = card_at(editor, point); card.empty()) {
+                const std::string region = region_at(editor, point);
+                editor.map_choice.click(region, owner_of(editor, region), twice);
+            } else if (!twice || !own_card(editor, card)) {
+                editor.map_choice = {owner_of(editor, card), card, {}, card};
+            }
         }
         if (chosen != 0 || editor.map_choice.country) show_tab("Inspector");
     }

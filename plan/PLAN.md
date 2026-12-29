@@ -3,7 +3,7 @@
 **Goal:** make War Era content that is fun to watch. Every version must make a new kind of film possible.
 
 Versions are built in this order, because each one uses the systems of those before it.
-Current version: **1.3.1** (git tag `v1.3.1`). The details of 1.1 to 1.9 are in [PLAN_V1.md](PLAN_V1.md).
+Current version: **1.4** (git tag `v1.4`). The details of 1.1 to 1.9 are in [PLAN_V1.md](PLAN_V1.md).
 
 ## Phase 1: the systems
 
@@ -13,7 +13,7 @@ Current version: **1.3.1** (git tag `v1.3.1`). The details of 1.1 to 1.9 are in 
 | 1.1 Control | Autosave, selecting several things, right click, hotkeys, Ctrl+K, settings | 1.0 | yes |
 | 1.2 Ground rules | Vehicles stay on land, at sea or in the air. Landing ships | 1.1 right click | yes |
 | 1.3 Time | One list of events, "start after", markers, snapping | 1.1 selection | yes |
-| 1.4 Attacks | Region against region, many countries against one, pushed back | 1.1, 1.2, 1.3 | |
+| 1.4 Attacks | Region against region, many countries against one, pushed back | 1.1, 1.2, 1.3 | yes |
 | 1.5 Military units | Load or create an MU, place it, spawn units from it along paths | 1.2, 1.3, 1.4 | |
 | 1.6 Battles | Cards that add up real hits, misses, sinking, new units, weather | 1.4, 1.5 | |
 | 1.7 Game windows | Chat, announcements, notices, mouse, event cards, MU page | 1.3, 1.5 | |

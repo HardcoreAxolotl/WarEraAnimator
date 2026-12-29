@@ -178,6 +178,12 @@ void add_map(Editor& editor, Rows& rows) {
         add_bar(from, scene.length);
         rows.push_back(std::move(row));
     }
+    for (animation::Campaign& campaign : scene.campaigns) {  // dragging it takes everything in it along
+        Row row{.name = campaign.name, .id = campaign.id};
+        row.bars.push_back({campaign.start, animation::span_of(scene, {campaign.id})->end, fight_color, {&campaign.start}, true});
+        row.marks.push_back(key_mark(campaign.start));
+        rows.push_back(std::move(row));
+    }
     if (!map.captures.empty()) {
         Row row{.name = "Captures"};
         for (animation::Capture& capture : map.captures) {

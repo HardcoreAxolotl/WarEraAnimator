@@ -60,6 +60,7 @@ std::vector<Choice> choices_for(const Editor& editor, Thing thing) {
     const auto add_all = [&](const auto& things) { for (const auto& one : things) add({one.id}); };
     add({});
     add_all(scene.markers);
+    add_all(scene.campaigns);
     add_all(scene.map.relations);
     add_all(scene.map.attacks);
     add_all(scene.map.captures);
@@ -103,6 +104,7 @@ std::string moment_name(const Editor& editor, Moment moment) {
     if (const auto* attack = with_id(scene.map.attacks)) return country_name(editor, attack->attacker) + either(" attacks ", " stops attacking ") + region_name(editor, attack->region);
     if (const auto* sound = with_id(scene.sounds)) return std::filesystem::path(sound->file).stem().string() + either(" starts", " ends");
     if (const auto* marker = with_id(scene.markers)) return marker->name;
+    if (const auto* campaign = with_id(scene.campaigns)) return campaign->name + either("", ": the end");
     if (const auto* cut = with_id(scene.cuts)) {
         const auto* camera = scene.find(cut->camera);
         return "Camera: " + (camera ? camera->name : "") + (moment.end ? " (is there)" : "");

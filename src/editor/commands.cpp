@@ -17,6 +17,7 @@
 
 static bool has_things(const Editor& editor) { return !editor.selection().empty(); }
 static bool has_object(const Editor& editor) { return editor.scene.find(editor.selected_object) != nullptr; }
+static bool can_remove(const Editor& editor) { return has_things(editor) || editor.scene.find_campaign(editor.selected_object) || editor.timeline.focused; }
 static bool can_copy(const Editor& editor) { return has_things(editor) || editor.timeline.focused; }
 static bool can_paste(const Editor& editor) { return !editor.clipboard.empty() || editor.timeline.focused; }
 static bool can_focus(const Editor& editor) { return has_things(editor) || editor.map_choice.country || editor.timeline.focused; }
@@ -68,6 +69,8 @@ static constexpr Command commands[]{
     {"help", "Help", film, ImGuiKey_F1, [](Editor& e) { e.controls_open = !e.controls_open; }, nullptr, false, true},
     {"report", "Report an issue...", film, ImGuiKey_F8, start_report, nullptr, false, true},
 
+    {"attack", "Plan an attack...", film, 0, [](Editor& e) { plan_campaign(e, {}, picked_countries(e), {}); }, has_map},
+
     {"undo", "Undo", edit, ImGuiMod_Ctrl | ImGuiKey_Z, undo, nullptr, true},
     {"redo", "Redo", edit, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, redo, nullptr, true},
     {"redo_2", "Redo (second key)", edit, ImGuiMod_Ctrl | ImGuiKey_Y, redo, nullptr, true},
@@ -75,7 +78,7 @@ static constexpr Command commands[]{
     {"cut", "Cut", edit, ImGuiMod_Ctrl | ImGuiKey_X, cut, can_copy},
     {"paste", "Paste", edit, ImGuiMod_Ctrl | ImGuiKey_V, paste, can_paste},
     {"duplicate", "Duplicate", edit, ImGuiMod_Ctrl | ImGuiKey_D, duplicate_selected, has_things},
-    {"delete", "Delete", edit, ImGuiKey_Delete, remove, can_copy},
+    {"delete", "Delete", edit, ImGuiKey_Delete, remove, can_remove},
     {"select_all", "Select everything", edit, ImGuiMod_Ctrl | ImGuiKey_A, all},
     {"select_none", "Stop placing or painting, or select nothing", edit, ImGuiKey_Escape, escape},
     {"next_thing", "Select the next thing", edit, ImGuiKey_Tab, [](Editor& e) { select_next(e, 1); }, nullptr, true},

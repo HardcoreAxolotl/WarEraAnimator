@@ -168,6 +168,8 @@ void show_region(Editor& editor, int index) {
             return;
         }
     }
+    show_map_card(editor, index);
+    if (!editor.map_choice.country) return;  // the card is selected now
     if (ui::section("About it", false)) {
         ImGui::Text("Owner in the game: %s", name_of(editor, region.owner).c_str());
         ImGui::Text("Owner at the very start: %s", name_of(editor, region.first_owner).c_str());
@@ -188,6 +190,18 @@ void show_region(Editor& editor, int index) {
             editor.forget_selection();
         }
 
+    }
+    if (std::ranges::contains(map.captures, region.id, &Capture::region) && ui::section("Captured in this film")) {
+        for (Capture& capture : map.captures) {
+            if (capture.region != region.id) continue;
+            ImGui::PushID(&capture);
+            ImGui::Text("By %s", name_of(editor, capture.owner).c_str());
+            if (ImGui::DragInt(ui::field("From frame"), &capture.frame, 0.25f, 0, 100000, "%d", ImGuiSliderFlags_AlwaysClamp)) capture.frame = std::max(0, capture.frame);
+            if (ImGui::DragInt(ui::field("Takes"), &capture.length, 0.25f, 0, 10000, "%d frames", ImGuiSliderFlags_AlwaysClamp)) capture.length = std::max(0, capture.length);
+            ImGui::Checkbox("Pushed back", &capture.pushed_back);
+            ImGui::SetItemTooltip("The color comes in and goes out again: the owner stays the same");
+            ImGui::PopID();
+        }
     }
     if (!ui::section("Battles")) return;
     for (const warera::Battle& battle : world.battles) {
@@ -230,10 +244,14 @@ std::string nearest_land(const Editor& editor, const std::string& country, int t
     const warera::World& world = *editor.assets.world;
     std::string best;
     float closest = std::numeric_limits<float>::max();
-    const SkPoint goal = world.regions[static_cast<std::size_t>(target)].label;
-    for (const warera::Region& region : world.regions) {
+    const warera::Region& aim = world.regions[static_cast<std::size_t>(target)];
+    const SkPoint goal = aim.label;
+    for (std::size_t i = 0; i < world.regions.size(); ++i) {
+        const warera::Region& region = world.regions[i];
         if (editor.scene.map.owner_at(region.id, region.owner, editor.frame) != country) continue;
-        const float far = (region.label - goal).length();
+        // A shared border is better than anything else, and then a way over the sea.
+        const int index = static_cast<int>(i);
+        const float far = (region.label - goal).length() + (std::ranges::contains(aim.land_neighbors, index) ? 0 : std::ranges::contains(aim.neighbors, index) ? 1000.0f : 2000.0f);
         if (far >= closest) continue;
         closest = far;
         best = region.id;

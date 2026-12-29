@@ -54,6 +54,7 @@ void duplicate_selected(Editor& editor) {
 
 void remove_selected(Editor& editor) {
     const std::set<int> ids = editor.selection();
+    if (editor.campaign()) editor.scene.remove_campaign(editor.selected_object);
     for (const int id : ids) editor.scene.remove(id);
     editor.select(0);
 }
@@ -292,6 +293,9 @@ void attack_now(Editor& editor, const std::string& attacker, const std::vector<i
     const std::int32_t start = editor.whole_frame(), taken = start + static_cast<std::int32_t>(std::lround(2 * editor.scene.frames_per_second));
     const std::int32_t length = std::max(1, editor.world_window.capture_length);
     int attacked = 0;
+    animation::give_ids(editor.scene);
+    const int first_id = editor.scene.next_id;
+    animation::AttackSettings settings{.attackers = {attacker}, .defenders = {}, .regions = {}, .bases = {}, .length = taken + length - start, .tanks = false, .ships = false, .jets = false, .cards = false};  // if it is changed later
     for (const int index : regions) {
         const warera::Region& region = editor.assets.world->regions[static_cast<std::size_t>(index)];
         const std::string owner = owner_now(editor, index);
@@ -306,8 +310,13 @@ void attack_now(Editor& editor, const std::string& attacker, const std::vector<i
         editor.scene.map.attacks.push_back({.start = start, .from = from, .region = region.id, .attacker = attacker});
         editor.scene.map.captures.push_back({.frame = taken, .length = length, .region = region.id, .owner = attacker});
         ++attacked;
+        settings.regions.push_back(region.id);
+        if (!std::ranges::contains(settings.defenders, owner)) settings.defenders.push_back(owner);
     }
     if (attacked == 0) return;
-    editor.message = country_film_name(*editor.assets.world, editor.scene.map, attacker) + " attacks, and wins two seconds later. Move both in the timeline";
+    const std::string who = country_film_name(*editor.assets.world, editor.scene.map, attacker);
+    const std::string whom = attacked == 1 ? editor.assets.world->regions[static_cast<std::size_t>(editor.assets.world->region_index(settings.regions.front()))].name : std::to_string(attacked) + " regions";
+    finish_campaign(editor, {.id = 0, .name = who + " against " + whom, .start = start, .settings = settings, .things = {}}, first_id);
+    editor.message = who + " attacks, and wins two seconds later. Move it in the timeline";
     make_room(editor, taken + length);
 }

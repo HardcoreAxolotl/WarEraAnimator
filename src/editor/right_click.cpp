@@ -86,9 +86,33 @@ void show_land_menu(Editor& editor) {
     ImGui::TextDisabled("%s%s%s", land.c_str(), owner.empty() ? "" : " of ", owner.empty() ? "" : name_of(editor, owner).c_str());
     ImGui::Separator();
 
+    if (has_map_card(editor, editor.right_click.region) && ImGui::MenuItem("Change its battle card")) {
+        own_card(editor, editor.right_click.region);
+        return;
+    }
     std::string chosen;
-    for (const std::string& attacker : editor.right_click.attackers) {
-        if (attacker == owner) continue;
+    // Whole attacks, by everyone that was selected before the click.
+    std::vector<std::string> attackers = editor.right_click.attackers;
+    std::erase(attackers, owner);
+    if (!owner.empty()) {
+        const std::string whom = name_of(editor, owner);
+        if (!attackers.empty() && ImGui::MenuItem(((attackers.size() == 1 ? name_of(editor, attackers.front()) + " attacks" : std::to_string(attackers.size()) + " countries attack") + " all of " + whom).c_str())) {
+            animation::AttackSettings settings = editor.attack_window.settings;  // the way it was done the last time
+            settings.attackers = attackers;
+            settings.defenders = {owner};
+            settings.regions.clear();
+            settings.bases.clear();
+            editor.go_to(editor.frame);
+            start_campaign(editor, settings, editor.whole_frame());
+        }
+        if (ImGui::MenuItem(("Plan an attack on " + whom + "...").c_str())) {
+            std::vector<std::string> regions;
+            if (targets.size() > 1) for (const int one : targets) regions.push_back(world.regions[static_cast<std::size_t>(one)].id);
+            plan_campaign(editor, attackers, {owner}, regions);
+        }
+        ImGui::Separator();
+    }
+    for (const std::string& attacker : attackers) {
         ImGui::PushID(attacker.c_str());
         if (ImGui::MenuItem((name_of(editor, attacker) + " attacks " + (targets.size() == 1 ? "this land" : land)).c_str())) attack_now(editor, attacker, targets);
         ImGui::PopID();
@@ -179,7 +203,8 @@ void open_right_click(Editor& editor, SkPoint point) {
         ImGui::OpenPopup("thing menu");
         return;
     }
-    const int region = editor.assets.world && editor.scene.map.shown ? editor.assets.world->region_at(map_place(editor, point)) : -1;
+    int region = editor.assets.world && editor.scene.map.shown ? editor.assets.world->region_at(map_place(editor, point)) : -1;
+    if (editor.assets.world && editor.scene.map.shown) if (const std::string card = card_at(editor, point); !card.empty()) region = editor.assets.world->region_index(card);
     if (region < 0) {
         ImGui::OpenPopup("empty menu");
         return;

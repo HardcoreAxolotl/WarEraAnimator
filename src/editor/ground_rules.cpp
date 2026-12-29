@@ -116,6 +116,12 @@ void keep_on_ground(Editor& editor, int id, bool whole) {
     all |= whole;
 }
 
+void stand_well(Editor& editor, Group& group) {
+    const std::string message = editor.message;
+    settle(editor, group);
+    editor.message = message;
+}
+
 void update_rules(Editor& editor) {
     Rules& rules = editor.rules;
     if (rules.old_film && editor.assets.world && editor.assets.world->name == std::filesystem::path(editor.scene.map.world).filename().string()) {

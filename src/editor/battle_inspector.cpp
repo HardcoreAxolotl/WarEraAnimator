@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "animation/war_history.hpp"
+#include "battle_card.hpp"
 #include "editor/editor.hpp"
 #include "editor/ui.hpp"
 #include "map.hpp"
@@ -250,4 +251,93 @@ void show_battle(Editor& editor, Object& object) {
     ImGui::PushID("fighters");
     if (ui::section("Fighters", false)) show_fighters(card);
     ImGui::PopID();
+}
+
+// ---------------------------------------------------------------- the cards that come with the world
+
+namespace {
+
+const warera::Battle* battle_of(const Editor& editor, const std::string& region) {
+    const warera::World& world = *editor.assets.world;
+    const int index = world.region_index(region);
+    const auto found = std::ranges::find_if(world.battles, [&](const warera::Battle& battle) { return battle.region == index && !battle.card.rounds.empty(); });
+    return found == world.battles.end() ? nullptr : &*found;
+}
+
+// It takes the place of the one that was there, and is as big at this moment.
+int make_own_card(Editor& editor, const std::string& region) {
+    const warera::Battle* battle = battle_of(editor, region);
+    if (!battle || editor.scene.map.own_cards.contains(region)) return 0;
+    const warera::World& world = *editor.assets.world;
+    const warera::Region& place = world.regions[static_cast<std::size_t>(battle->region)];
+    const float unit = static_cast<float>(std::min(editor.scene.width, editor.scene.height)) / 720.0f;
+    const auto zoom = static_cast<float>(editor.scene.camera_at(editor.frame).zoom);
+    const float in_map = animation::map_units / zoom;  // one pixel of the film
+
+    Object& object = editor.scene.add(animation::Shape::battle, "Battle of " + place.name);
+    object.on_map = true;
+    object.battle = battle->card;
+    object.battle.title = place.name;
+    object.battle.resource = place.resource;
+    object.battle.defender = battle->defender;
+    object.battle.attacker = battle->attacker;
+    object.battle.small = true;
+    // It is over when somebody takes the land.
+    std::int32_t end = -1;
+    for (const animation::Capture& capture : editor.scene.map.captures) if (capture.region == region && !capture.pushed_back && (end < 0 || capture.frame + capture.length < end)) end = std::max(1, capture.frame + capture.length);
+    object.end = end;
+    object.battle.start = 0;
+    object.battle.end = end < 0 ? editor.scene.length : end;
+    object.width = map_look::battle_card_width * unit * in_map / editor.scene.map.things;
+    object.made_at_zoom = zoom;  // it stays readable, like before
+    const SkRect size = battle_card::bounds(object.battle, map_look::battle_card_width * unit);
+    object.track(animation::Property::position).base = {place.label.x() * animation::map_units,
+                                                         place.label.y() * animation::map_units - ((map_look::battle_size + 3) * unit + size.bottom()) * in_map};
+    editor.scene.map.own_cards.insert(region);
+    return object.id;
+}
+
+}  // namespace
+
+bool has_map_card(const Editor& editor, const std::string& region) {
+    const animation::MapLayer& map = editor.scene.map;
+    return map.battles && map.battle_cards && !map.own_cards.contains(region) && battle_of(editor, region);
+}
+
+bool own_card(Editor& editor, const std::string& region) {
+    editor.go_to(editor.frame);
+    const int id = make_own_card(editor, region);
+    if (id == 0) return false;
+    editor.select(id);
+    editor.message = "This card is a part of your film now. Its rounds are played from the start of the film to its end";
+    show_tab("Inspector");
+    return true;
+}
+
+void own_all_cards(Editor& editor) {
+    if (!editor.assets.world) return;
+    editor.go_to(editor.frame);
+    std::vector<int> made;
+    for (const MapCard& card : map_cards(*editor.assets.world, editor.scene, editor.frame)) {
+        if (const int id = make_own_card(editor, editor.assets.world->regions[static_cast<std::size_t>(card.region)].id); id != 0) made.push_back(id);
+    }
+    if (!made.empty()) editor.select_all(made);
+    editor.message = made.empty() ? "There are no battle cards in the picture" : std::to_string(made.size()) + " battle cards are a part of your film now";
+}
+
+void show_map_card(Editor& editor, int index) {
+    const std::string region = editor.assets.world->regions[static_cast<std::size_t>(index)].id;
+    const warera::Battle* battle = battle_of(editor, region);
+    if (!battle || !editor.scene.map.battles || !editor.scene.map.battle_cards || !ui::section("Battle card")) return;
+    if (editor.scene.map.own_cards.contains(region)) {
+        ui::hint("The card of this battle was made your own.");
+        if (ui::wide_button("Show the game's card again")) editor.scene.map.own_cards.erase(region);
+        return;
+    }
+    const auto state = animation::battle_at(battle->card, battle->card.end);
+    ImGui::TextWrapped("%s against %s, %s damage", country_name(editor, battle->defender).c_str(), country_name(editor, battle->attacker).c_str(), animation::short_number(state.defender_total + state.attacker_total).c_str());
+    if (ui::main_button("Change this card")) own_card(editor, region);
+    ImGui::SetItemTooltip("Makes it a battle card of your film, with the same numbers. Then you can move it, and change its rounds, sides and looks");
+    ImGui::SameLine();
+    if (ImGui::Button("Hide it")) editor.scene.map.own_cards.insert(region);
 }

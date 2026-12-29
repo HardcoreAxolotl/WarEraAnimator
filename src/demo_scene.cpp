@@ -12,11 +12,13 @@ using namespace animation;
 namespace {
 
 // The ids of War Era's server.
-const std::string egypt = "6813b6d546e731854c7ac845", libya = "6813b6d546e731854c7ac852", greece = "6813b6d446e731854c7ac7e8";
+const std::string egypt = "6813b6d546e731854c7ac845", libya = "6813b6d546e731854c7ac852", greece = "6813b6d446e731854c7ac7e8", algeria = "6813b6d546e731854c7ac84b";
 
 // Libya's regions.
 const std::string tripoli = "6813b7099403bc4170a5d975", fezzan = "6813b7099403bc4170a5d978", benghazi = "6adf5d232e32f1b904a1bc7d",
                   jabal = "6813b7099403bc4170a5d97b", kufra = "6813b7099403bc4170a5d97e";
+
+const std::string sahara = "6813b7099403bc4170a5d981";  // the east of Algeria
 
 constexpr double close_zoom = 92.0;  // of the camera, in pixels per degree
 
@@ -69,12 +71,14 @@ Scene make_demo_scene() {
     scene.map.captures.push_back({.frame = 338, .length = 45, .region = jabal, .owner = egypt});
     scene.map.captures.push_back({.frame = 362, .length = 40, .region = benghazi, .owner = greece});
     scene.map.captures.push_back({.frame = 385, .length = 45, .region = kufra, .owner = egypt});
-    for (const std::string& enemy : {egypt, greece}) {
+    scene.map.start_owners[sahara] = algeria;
+    for (const std::string& enemy : {egypt, greece, algeria}) {
         scene.map.relations.push_back({.frame = 0, .a = enemy, .b = libya, .relation = Relation::neutral, .announce = false});
     }
     scene.map.relations.push_back({.frame = 88, .a = egypt, .b = libya, .relation = Relation::war});
     scene.map.relations.push_back({.frame = 175, .a = greece, .b = libya, .relation = Relation::war});
     scene.map.looks[libya] = {.name = "", .own_color = false, .color = {}, .glow = true};
+    scene.map.looks[algeria] = {.name = "", .own_color = true, .color = {0.72f, 0.50f, 0.16f, 1}, .glow = false};  // or it would be as green as Libya
 
     // It gets dark when the fight starts, and the sun rises on what is left. The date on the screen runs along with it.
     scene.map.night = {.on = true, .hour = 11.0f, .speed = 1.3f, .lights = true};
@@ -260,6 +264,25 @@ Scene make_demo_scene() {
     link(scene, {landing_force.id}, {war_of(greece)});
     link(scene, sound_of("explosion.ogg"), {{missiles.id}, true});
     link(scene, capture_of(benghazi), {battle_of_greece, true});
+
+    // Algeria wants its part too, and is pushed back. This attack is one thing: move, change or delete all of it at once.
+    const int first_of_attack = scene.next_id;
+    Campaign attack{.id = 0, .name = "Algeria against Fezzan", .start = 350, .settings = {.attackers = {algeria}, .defenders = {libya}, .regions = {fezzan}, .bases = {}, .length = 125, .ending = AttackEnding::pushed_back}, .things = {}};
+    scene.map.relations.push_back({.frame = 350, .a = algeria, .b = libya, .relation = Relation::war});
+    scene.map.attacks.push_back({.start = 350, .end = 475, .from = sahara, .region = fezzan, .attacker = algeria});
+    scene.map.captures.push_back({.frame = 385, .length = 88, .region = fezzan, .owner = algeria, .pushed_back = true});
+    const int raiders = add_group(scene, "Tank", "Algeria's tanks", algeria, 6, place(9.6, 26.2), place(13.4, 26.4), 352, 415).id;
+    const int guards = add_group(scene, "Tank", "Defenders of Fezzan", libya, 5, place(16.2, 26.6), place(15.4, 26.6), 352, 400).id;
+    fight(*scene.find_group(raiders), *scene.find_group(guards), 395, 465);
+    fight(*scene.find_group(guards), *scene.find_group(raiders), 395, 465);
+    scene.find_group(raiders)->camp = Formation::wedge;
+    scene.find_group(raiders)->losses = 5;
+    scene.find_group(guards)->camp = Formation::line;
+    give_ids(scene);
+    for (int id = first_of_attack; id < scene.next_id; ++id) attack.things.push_back(id);
+    attack.id = scene.next_id++;
+    scene.campaigns.push_back(attack);
+    for (const int id : attack.things) link(scene, {id}, {{attack.id}});
 
     // Names for the big moments. Only the editor shows them, above the timeline. They go along too.
     const auto add_marker = [&](const std::string& name, const Value& color, const Moment& moment) {

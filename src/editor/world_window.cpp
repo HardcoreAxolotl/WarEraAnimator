@@ -228,6 +228,10 @@ void show_world(Editor& editor) {
                 choice("Clouds", map.clouds, "And dark corners");
                 choice("Battles", map.battles, battles.c_str());
                 choice("Battle cards", map.battle_cards, "The rounds, points and damage of these battles, from when the world was pulled. Come closer to see more of them");
+                ImGui::BeginDisabled(!map.battles || !map.battle_cards);
+                if (ui::wide_button("Make the cards in the picture my own")) own_all_cards(editor);
+                ImGui::SetItemTooltip("Then you can change them like every other battle card. To change only one, click it in the preview");
+                ImGui::EndDisabled();
                 ImGui::EndDisabled();
                 const auto& all = editor.assets.world->battles;
                 if (map.battles && map.battle_cards && !all.empty() && std::ranges::all_of(all, [](const warera::Battle& battle) { return battle.card.rounds.empty(); })) {

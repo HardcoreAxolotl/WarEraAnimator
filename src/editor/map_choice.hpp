@@ -18,6 +18,7 @@ struct MapChoice {
     std::optional<std::string> country;
     std::string region;
     std::vector<MapPick> others;  // picked before it, with Ctrl
+    std::string card{};           // the region whose battle card was clicked, or empty
 
     // A click on `clicked`, which belongs to `owner` now. Both are empty at sea.
     void click(const std::string& clicked, const std::string& owner, bool is_double);
@@ -34,6 +35,7 @@ inline void MapChoice::click(const std::string& clicked, const std::string& owne
         return;
     }
     const bool was_alone = others.empty();
+    card.clear();
     others.clear();
     const bool wants_region = is_double || (was_alone && country == owner) || owner.empty();
     country = owner;

@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "animation/attack_plan.hpp"
 #include "animation/links.hpp"
 #include "animation/clipboard.hpp"
 #include "animation/history.hpp"
@@ -111,6 +112,20 @@ struct ReportWindow {
     std::string picture;  // a PNG of the whole window
     std::filesystem::path saved_in;  // empty while it is being written
     std::string saved_text, page, error;
+};
+
+// An attack that is being planned. See attacks.cpp.
+struct AttackWindow {
+    bool open = false;
+    int replaces = 0;  // the campaign that is made again, or 0
+    std::int32_t start = 0;
+    animation::AttackSettings settings;
+    std::vector<animation::PlannedCapture> plan;  // shown on the map
+    // What the plan was made for.
+    std::optional<animation::AttackSettings> planned;
+    std::int32_t planned_start = 0;
+    animation::MapLayer planned_map;
+    std::shared_ptr<const warera::World> world;
 };
 
 // Who is where they cannot be. See ground_rules.cpp.
@@ -248,6 +263,7 @@ struct Editor {
     SettingsWindow settings_window;
     ReportWindow report_window;
     Rules rules;
+    AttackWindow attack_window;
     Keys keys;
     Settings settings, saved_settings;
     Autosave autosave;
@@ -264,6 +280,7 @@ struct Editor {
 
     animation::Object* object() { return scene.find(selected_object); }
     animation::Group* group() { return scene.find_group(selected_object); }
+    animation::Campaign* campaign() { return scene.find_campaign(selected_object); }
     std::int32_t whole_frame() const;
     void go_to(double new_frame);  // also pauses
     void select(int id);  // only this one. 0: nothing
@@ -321,6 +338,12 @@ void add_player(Editor& editor, const warera::json& player);
 void add_military_unit(Editor& editor, const warera::json& unit);
 animation::BattleCard make_battle(Editor& editor);          // about what is selected on the map
 void show_battle(Editor& editor, animation::Object& object);  // its Inspector
+// The cards that come with the world are only drawn. This makes them cards of the film, with the same numbers.
+bool own_card(Editor& editor, const std::string& region);
+std::string card_at(const Editor& editor, SkPoint point);  // the region of the card here, or nothing
+bool has_map_card(const Editor& editor, const std::string& region);
+void own_all_cards(Editor& editor);  // that can be seen now
+void show_map_card(Editor& editor, int region);  // in the Inspector of a region
 void show_history(Editor& editor);                          // a part of the World window
 
 bool is_sound_file(const std::filesystem::path& file);
@@ -383,9 +406,18 @@ void relate_now(Editor& editor, const std::string& a, const std::string& b, anim
 void capture_now(Editor& editor, const std::vector<int>& regions, const std::string& owner);
 void attack_now(Editor& editor, const std::string& attacker, const std::vector<int>& regions);  // and wins
 
+// See attacks.cpp: whole attacks. Several countries can attack several others.
+bool start_campaign(Editor& editor, const animation::AttackSettings& settings, std::int32_t start, int replaces = 0);  // 0: a new one
+void finish_campaign(Editor& editor, animation::Campaign campaign, int first_id);  // of what was made since then
+void plan_campaign(Editor& editor, const std::vector<std::string>& attackers, const std::vector<std::string>& defenders, const std::vector<std::string>& regions);
+void show_attack_window(Editor& editor);
+void draw_attack_plan(SkCanvas& canvas, const Editor& editor);  // on top of the picture, while it is being planned
+void show_campaign(Editor& editor, int id);                     // its Inspector
+
 bool has_ground(const Editor& editor);  // there is a map, so there are rules
 std::vector<animation::Problem> find_problems(const Editor& editor);
 void keep_on_ground(Editor& editor, int id, bool whole = false);  // call this after moving an object or a group
+void stand_well(Editor& editor, animation::Group& group);  // the same, at once and without a message
 void update_rules(Editor& editor);
 void draw_bad_places(Editor& editor, ImVec2 corner, float scale);  // red, while they are dragged
 void fix_path(Editor& editor, int path);

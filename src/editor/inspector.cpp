@@ -417,6 +417,9 @@ void show_objects(Editor& editor) {
             show_list_item(editor, group.id, group.name, std::to_string(group.count) + " x " + group.unit, color, group.hidden, group.locked);
         }
     }
+    if (!editor.scene.campaigns.empty() && ui::section("Attacks")) {
+        for (const animation::Campaign& campaign : editor.scene.campaigns) show_list_item(editor, campaign.id, campaign.name, "", IM_COL32(236, 106, 94, 255), false, false);
+    }
     ImGui::End();
     if (std::exchange(editor.removes_selected, false)) remove_selected(editor);  // not while the list is being drawn
 }
@@ -554,6 +557,10 @@ void show_inspector(Editor& editor) {
     } else if (Group* group = editor.group()) {
         ImGui::PushID(group->id);
         if (show_title(editor, group->name, "Group", "Group")) show_group(editor, *group);
+        ImGui::PopID();
+    } else if (editor.campaign()) {
+        ImGui::PushID(editor.selected_object);
+        show_campaign(editor, editor.selected_object);
         ImGui::PopID();
     } else if (editor.assets.world && editor.map_choice.country) {
         ImGui::PushID((*editor.map_choice.country + editor.map_choice.region).c_str());

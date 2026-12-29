@@ -129,7 +129,11 @@ void draw_capture(SkCanvas& canvas, const Countries& countries, const Capture& c
         }
     }
     const double progress = std::clamp((frame - capture.frame) / std::max(1, capture.length), 0.0, 1.0);
-    const double smooth = progress * progress * (3.0 - 2.0 * progress);
+    double smooth = progress * progress * (3.0 - 2.0 * progress);
+    if (capture.pushed_back) {  // most of the way in, a moment of doubt, and out again
+        const auto soft = [](double part) { return part * part * (3.0 - 2.0 * part); };
+        smooth = 0.72 * (progress < 0.4 ? soft(progress / 0.4) : progress < 0.55 ? 1.0 : 1.0 - soft((progress - 0.55) / 0.45));
+    }
 
     constexpr int corners = 56;
     std::vector<SkPoint> edge;
@@ -476,17 +480,53 @@ SkMatrix still_map_matrix(const Scene& scene, double frame) {
     return matrix;
 }
 
-// The small cards of the game above the battles, with the numbers from when the world was pulled. The biggest battles
-// come first. Where there is no room for a card, only the mark stays: come closer to see it.
-static void draw_battle_cards(SkCanvas& canvas, const MapArt& art, const World& world, const MapLayer& map, const std::vector<warera::Battle>& battles,
-                              const SkMatrix& matrix, float unit, std::vector<SkRect>& marks) {
+// The battles that are shown at this frame. `owners` are indexes of countries, by region.
+static std::vector<warera::Battle> battles_now(const World& world, const MapLayer& map, const std::vector<int>& owners, double frame) {
+    std::vector<warera::Battle> battles;
+    // Once the film gives a region to someone else, or the two make peace, the battle for it is over.
+    if (map.battles) {
+        for (const warera::Battle& battle : world.battles) {
+            if (owners[at(battle.region)] != world.country_index(battle.defender)) continue;
+            const auto now = map.relation_at(battle.attacker, battle.defender, animation::Relation::war, frame);
+            if (now == animation::Relation::war) battles.push_back(battle);
+        }
+    }
+    for (const animation::Attack& attack : map.attacks) {
+        const int region = world.region_index(attack.region);
+        if (region < 0 || frame < attack.start || (attack.end >= 0 && frame >= attack.end)) continue;
+        if (owners[at(region)] == world.country_index(attack.attacker)) continue;
+        battles.push_back({.from = world.region_index(attack.from), .region = region, .attacker = attack.attacker, .defender = {}, .card = {}});
+    }
+    return battles;
+}
+
+static std::vector<int> owners_now(const World& world, const MapLayer& map, double frame) {
+    std::vector<int> owners;
+    for (const Region& region : world.regions) owners.push_back(world.country_index(map.owner_at(region.id, region.owner, frame)));
+    return owners;
+}
+
+static SkRect mark_of(SkPoint place, float unit) {
+    const float size = map_look::battle_size * unit;
+    return SkRect::MakeLTRB(place.x() - size, place.y() - size, place.x() + size, place.y() + size);
+}
+
+// Where the small cards of the game go: above the battles, with the numbers from when the world was pulled. The biggest
+// battles come first. Where there is no room for a card, only the mark stays: come closer to see it.
+static std::vector<MapCard> place_cards(const World& world, const MapLayer& map, const std::vector<warera::Battle>& battles, const SkMatrix& matrix, const SkRect& picture, float unit) {
+    std::vector<MapCard> cards;
+    if (!map.battle_cards) return cards;
     const auto damage = [](const warera::Battle* battle) {
         double sum = 0;
         for (const animation::BattleRound& round : battle->card.rounds) sum += round.defender_damage + round.attacker_damage;
         return sum;
     };
+    std::vector<SkRect> marks;
     std::vector<const warera::Battle*> known;
-    for (const warera::Battle& battle : battles) if (!battle.card.rounds.empty()) known.push_back(&battle);
+    for (const warera::Battle& battle : battles) {
+        marks.push_back(mark_of(matrix.mapPoint(world.regions[at(battle.region)].label), unit));
+        if (!battle.card.rounds.empty() && !map.own_cards.contains(world.regions[at(battle.region)].id)) known.push_back(&battle);
+    }
     std::ranges::stable_sort(known, std::ranges::greater{}, damage);
     const float wide = map_look::battle_card_width * unit;
     for (const warera::Battle* battle : known) {
@@ -498,20 +538,31 @@ static void draw_battle_cards(SkCanvas& canvas, const MapArt& art, const World& 
         const SkRect size = battle_card::bounds(card, wide);
         const float above = place.y() - (map_look::battle_size + 3) * unit - size.bottom();
         const SkRect box = size.makeOffset(place.x(), above);
-        if (!SkRect::Intersects(box, canvas.getLocalClipBounds()) || std::ranges::any_of(marks, [&](const SkRect& other) { return SkRect::Intersects(other, box); })) continue;
+        if (!SkRect::Intersects(box, picture) || std::ranges::any_of(marks, [&](const SkRect& other) { return SkRect::Intersects(other, box); })) continue;
         marks.push_back(box);
-        battle_card::Look look{.font = art.font, .flags = art.flags, .defender = {}, .attacker = {}};
-        for (auto& [side, id] : {std::pair{&look.defender, &battle->defender}, std::pair{&look.attacker, &battle->attacker}}) {
-            const warera::Country* country = world.country(*id);
-            if (!country) continue;
-            side->color = country_unit_color(world, map, *id);
-            if (const auto flag = art.flag_places.find(country->code); flag != art.flag_places.end()) side->flag = flag->second;
-        }
-        canvas.save();
-        canvas.translate(place.x(), above);
-        battle_card::draw(canvas, card, wide, look, 99990, 30);
-        canvas.restore();
+        cards.push_back({battle->region, battle->defender, battle->attacker, std::move(card), box});
     }
+    return cards;
+}
+
+std::vector<MapCard> map_cards(const World& world, const Scene& scene, double frame) {
+    const std::vector<warera::Battle> battles = battles_now(world, scene.map, owners_now(world, scene.map, frame), frame);
+    const float unit = static_cast<float>(std::min(scene.width, scene.height)) / 720.0f;
+    return place_cards(world, scene.map, battles, map_matrix(scene, frame), SkRect::MakeWH(static_cast<float>(scene.width), static_cast<float>(scene.height)), unit);
+}
+
+static void draw_battle_card(SkCanvas& canvas, const MapArt& art, const World& world, const MapLayer& map, const MapCard& one) {
+    battle_card::Look look{.font = art.font, .flags = art.flags, .defender = {}, .attacker = {}};
+    for (auto& [side, id] : {std::pair{&look.defender, &one.defender}, std::pair{&look.attacker, &one.attacker}}) {
+        const warera::Country* country = world.country(*id);
+        if (!country) continue;
+        side->color = country_unit_color(world, map, *id);
+        if (const auto flag = art.flag_places.find(country->code); flag != art.flag_places.end()) side->flag = flag->second;
+    }
+    canvas.save();
+    canvas.translate(one.box.centerX(), one.box.centerY());
+    battle_card::draw(canvas, one.card, one.box.width(), look, 99990, 30);
+    canvas.restore();
 }
 
 void draw_map(SkCanvas& canvas, const MapArt& art, const World& world, const Scene& scene, double frame) {
@@ -535,24 +586,8 @@ void draw_map(SkCanvas& canvas, const MapArt& art, const World& world, const Sce
         return box.right() >= seen.left() && box.left() <= seen.right() && box.bottom() >= seen.top() && box.top() <= seen.bottom();
     };
 
-    std::vector<int> owners;
-    for (const Region& region : world.regions) owners.push_back(world.country_index(map.owner_at(region.id, region.owner, frame)));
-
-    // Once the film gives a region to someone else, or the two make peace, the battle for it is over.
-    std::vector<warera::Battle> battles;
-    if (map.battles) {
-        for (const warera::Battle& battle : world.battles) {
-            if (owners[at(battle.region)] != world.country_index(battle.defender)) continue;
-            const auto now = map.relation_at(battle.attacker, battle.defender, animation::Relation::war, frame);
-            if (now == animation::Relation::war) battles.push_back(battle);
-        }
-    }
-    for (const animation::Attack& attack : map.attacks) {
-        const int region = world.region_index(attack.region);
-        if (region < 0 || frame < attack.start || (attack.end >= 0 && frame >= attack.end)) continue;
-        if (owners[at(region)] == world.country_index(attack.attacker)) continue;
-        battles.push_back({.from = world.region_index(attack.from), .region = region, .attacker = attack.attacker, .defender = {}, .card = {}});
-    }
+    const std::vector<int> owners = owners_now(world, map, frame);
+    const std::vector<warera::Battle> battles = battles_now(world, map, owners, frame);
 
     SkPathBuilder coast, fronts;
     std::map<int, SkPathBuilder> inner_borders;  // by country
@@ -669,11 +704,13 @@ void draw_map(SkCanvas& canvas, const MapArt& art, const World& world, const Sce
     for (const warera::Battle& battle : battles) {
         const SkPoint place = matrix.mapPoint(world.regions[at(battle.region)].label);
         draw_battle_mark(canvas, place, battle.from < 0, seconds, unit);
-        const float size = map_look::battle_size * unit;
-        marks.push_back(SkRect::MakeLTRB(place.x() - size, place.y() - size, place.x() + size, place.y() + size));
+        marks.push_back(mark_of(place, unit));
     }
 
-    if (map.battle_cards) draw_battle_cards(canvas, art, world, map, battles, matrix, unit, marks);
+    for (const MapCard& card : place_cards(world, map, battles, matrix, canvas.getLocalClipBounds(), unit)) {
+        draw_battle_card(canvas, art, world, map, card);
+        marks.push_back(card.box);
+    }
 
     // From far away the countries have names, and from near their regions.
     const float near = !map.region_names ? 0.0f : !map.country_names ? 1.0f : smooth(map_look::regions_from, map_look::regions_full, zoom);

@@ -13,6 +13,7 @@ void give_ids(Scene& scene) {
     give(scene.sounds);
     give(scene.cuts);
     give(scene.markers);
+    give(scene.campaigns);
 }
 
 // ---------------------------------------------------------------- where things are in time
@@ -40,6 +41,20 @@ std::optional<Span> span_of(const Scene& scene, Thing thing) {
         return Span{group->depart, until(group->arrive)};
     }
     if (part != Part::whole) return std::nullopt;
+    if (const Campaign* campaign = scene.find_campaign(id)) {
+        Span all{campaign->start, campaign->start};
+        // Through the lists only once: there can be thousands of captures.
+        std::vector<int> things = campaign->things;
+        std::ranges::sort(things);
+        const auto add = [&](const auto& list, const auto& end) { for (const auto& one : list) if (std::ranges::binary_search(things, one.id)) all.end = std::max(all.end, end(one)); };
+        add(scene.map.captures, [](const Capture& one) { return one.frame + one.length; });
+        add(scene.map.attacks, [&](const Attack& one) { return until(one.end); });
+        add(scene.map.relations, [](const RelationChange& one) { return one.frame; });
+        add(scene.sounds, [&](const Sound& one) { return until(one.end); });
+        add(scene.groups, [&](const Group& one) { return span_of(scene, {one.id})->end; });
+        add(scene.objects, [&](const Object& one) { return until(one.end); });
+        return all;
+    }
     if (const Capture* capture = with_id(scene.map.captures, id)) return Span{capture->frame, capture->frame + capture->length};
     if (const RelationChange* change = with_id(scene.map.relations, id)) return Span{change->frame, change->frame};
     if (const Attack* attack = with_id(scene.map.attacks, id)) return Span{attack->start, until(attack->end)};
@@ -50,6 +65,8 @@ std::optional<Span> span_of(const Scene& scene, Thing thing) {
 }
 
 std::optional<std::int32_t> frame_of(const Scene& scene, Moment moment) {
+    // The end of an attack takes long to find, and mostly it is not needed.
+    if (const Campaign* campaign = moment.end ? nullptr : scene.find_campaign(moment.thing.id)) return moment.thing.part == Part::whole ? std::optional(campaign->start) : std::nullopt;
     const auto span = span_of(scene, moment.thing);
     return span ? std::optional(moment.end ? span->end : span->start) : std::nullopt;
 }
@@ -59,6 +76,7 @@ std::int32_t* start_of(Scene& scene, Thing thing) {
     if (id == 0 || !span_of(scene, thing)) return nullptr;
     if (Object* object = scene.find(id)) return part == Part::fight ? &object->battle.start : part == Part::travel ? &object->path.depart : &object->start;
     if (Group* group = scene.find_group(id)) return part == Part::fight ? &group->fight_start : scene.path_of(group->follows) ? nullptr : &group->depart;
+    if (Campaign* campaign = scene.find_campaign(id)) return &campaign->start;
     if (Capture* capture = with_id(scene.map.captures, id)) return &capture->frame;
     if (RelationChange* change = with_id(scene.map.relations, id)) return &change->frame;
     if (Attack* attack = with_id(scene.map.attacks, id)) return &attack->start;
@@ -97,6 +115,7 @@ std::vector<FrameOf> all_frames(Scene& scene) {
     for (Sound& sound : scene.sounds) add_both(sound.start, sound.end, {sound.id}, sound.kind == SoundKind::music);
     for (CameraCut& cut : scene.cuts) add(cut.frame, {cut.id}, FrameKind::start);
     for (Marker& marker : scene.markers) add(marker.frame, {marker.id}, FrameKind::start);
+    for (Campaign& campaign : scene.campaigns) add(campaign.start, {campaign.id}, FrameKind::start);
     return frames;
 }
 
@@ -121,6 +140,16 @@ void keep_order(Scene& scene) {
 
 void shift(Scene& scene, Thing thing, std::int32_t frames) {
     if (frames == 0) return;
+    // Most things have only one or two frames, and then there is no need to look through the whole film.
+    if (!scene.find(thing.id) && !scene.find_group(thing.id)) {
+        std::int32_t* start = start_of(scene, thing);
+        if (!start) return;
+        frames = std::max(frames, -*start);
+        *start += frames;
+        if (Attack* attack = with_id(scene.map.attacks, thing.id); attack && attack->end >= 0) attack->end += frames;
+        if (Sound* sound = with_id(scene.sounds, thing.id); sound && sound->end >= 0) sound->end += frames;
+        return;
+    }
     std::vector<std::int32_t*> moved;
     const Group* group = scene.find_group(thing.id);
     for (const FrameOf& one : all_frames(scene)) {
@@ -214,7 +243,7 @@ static std::optional<Thing> decided_by(const Scene& scene, Thing thing) {
 }
 
 bool can_link(const Scene& scene, Thing thing, Moment after) {
-    if (!span_of(scene, thing) || !span_of(scene, after.thing) || thing.id == 0) return false;
+    if (!frame_of(scene, {thing}) || !frame_of(scene, {after.thing}) || thing.id == 0) return false;
     if (const Group* group = scene.find_group(thing.id); group && thing.part == Part::whole && scene.path_of(group->follows)) return false;  // the path has the times
     std::optional<Thing> one = after.thing;
     for (std::size_t steps = 0; one && steps < 2 * scene.links.size() + 4; ++steps) {
@@ -245,6 +274,9 @@ void measure_links(Scene& scene) {
 
 void settle_links(Scene& scene, const Scene& before) {
     give_ids(scene);
+    // An attack without anything left is gone.
+    for (Campaign& campaign : scene.campaigns) std::erase_if(campaign.things, [&](int id) { return id == campaign.id || !frame_of(scene, {id}); });
+    scene.campaigns.remove_if([](const Campaign& campaign) { return campaign.things.empty(); });
     if (scene.links.empty()) return;
     // One by one: a link that is not possible any more would otherwise be followed.
     std::vector<Link> links = std::exchange(scene.links, {});
@@ -261,10 +293,10 @@ void settle_links(Scene& scene, const Scene& before) {
     for (const auto& [steps, number] : order) {
         Link& link = scene.links[number];
         const Thing thing = thing_of(link);
-        const std::int32_t now = span_of(scene, thing)->start, target = *frame_of(scene, target_of(link));
-        const auto was = span_of(before, thing);
+        const std::int32_t now = *frame_of(scene, {thing}), target = *frame_of(scene, target_of(link));
+        const auto was = frame_of(before, {thing});
         const Link* old = link_of(before, thing);
-        if (was && old && *old == link && was->start != now) link.offset = now - target;
+        if (was && old && *old == link && *was != now) link.offset = now - target;
         else shift(scene, thing, target + link.offset - now);
     }
 }

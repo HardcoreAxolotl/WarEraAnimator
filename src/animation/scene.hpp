@@ -6,6 +6,7 @@
 #include <list>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -222,6 +223,7 @@ struct Capture {
     std::string region;
     std::string owner;  // a country id, or empty for no country
     int id = 0;         // see links.hpp
+    bool pushed_back = false;  // the color floods in and goes out again: the owner stays the same
 
     bool operator==(const Capture&) const = default;
 };
@@ -255,6 +257,37 @@ struct Attack {
     int id = 0;
 
     bool operator==(const Attack&) const = default;
+};
+
+// ---------------------------------------------------------------- whole attacks
+
+enum class AttackOrder { nearest, biggest, random, count };
+inline constexpr std::array<const char*, static_cast<std::size_t>(AttackOrder::count)> attack_order_names{"From the border", "Big ones first", "Random"};
+
+enum class AttackEnding { wins, pushed_back, taken_back, count };
+inline constexpr std::array<const char*, static_cast<std::size_t>(AttackEnding::count)> attack_ending_names{"They keep the land", "Pushed back at the border", "Taken back later"};
+
+struct AttackSettings {
+    std::vector<std::string> attackers, defenders;  // country ids
+    std::vector<std::string> regions;               // only these. Empty: all land of the defenders
+    std::vector<std::string> bases;                 // region ids where it comes from. Empty: all land of the attackers
+    std::int32_t length = 240;                      // frames, from the declaration of war to the last capture
+    float part = 1;                                 // of the land, 0 to 1. The capital only falls with everything
+    AttackOrder order = AttackOrder::nearest;
+    AttackEnding ending = AttackEnding::wins;
+    int seed = 1;  // for everything that looks random
+    bool tanks = true, ships = true, jets = true, cards = true;  // what is seen on the map
+    bool operator==(const AttackSettings&) const = default;
+};
+
+// An attack that was made in one go. Its captures, groups and cards are things of their own, linked to it.
+struct Campaign {
+    int id = 0;
+    std::string name = "Attack";
+    std::int32_t start = 0;
+    AttackSettings settings;  // to make it again
+    std::vector<int> things;  // the ids of everything that was made for it
+    bool operator==(const Campaign&) const = default;
 };
 
 struct CountryLook {
@@ -298,6 +331,7 @@ struct MapLayer {
     bool clouds = true;        // and the dark corners
     bool battles = true;  // the ones that were being fought when the world was pulled
     bool battle_cards = true;  // with their rounds, points and damage
+    std::set<std::string> own_cards;  // regions whose card from the world was made a card of the film's own
     float things = 1.0f;  // makes everything that stands on the board bigger or smaller, but not the board
 
     // Changes to the real world. The world file itself is never changed.
@@ -453,6 +487,7 @@ struct Scene {
     std::list<Sound> sounds;      // a list for the same reason as Track::keys
     std::list<Marker> markers;    // the same
     std::vector<Link> links;
+    std::list<Campaign> campaigns;  // the same
     std::list<Group> groups;      // behind the objects. A list for the same reason as Track::keys
     std::deque<Object> objects;  // from back to front. A deque, so that adding one never moves the others in memory
     int next_id = 1;
@@ -498,6 +533,9 @@ struct Scene {
     Group& add_group(std::string unit);
     Group* find_group(int id);
     const Group* find_group(int id) const;
+    Campaign* find_campaign(int id);
+    const Campaign* find_campaign(int id) const;
+    void remove_campaign(int id, bool with_things = true);
     bool can_parent(int child, int parent) const;  // false if it would make a circle
 
     bool operator==(const Scene&) const = default;

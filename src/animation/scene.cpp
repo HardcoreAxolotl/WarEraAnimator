@@ -178,6 +178,30 @@ void Scene::remove(int id) {
     }
 }
 
+Campaign* Scene::find_campaign(int id) {
+    const auto found = std::ranges::find(campaigns, id, &Campaign::id);
+    return found == campaigns.end() ? nullptr : &*found;
+}
+
+const Campaign* Scene::find_campaign(int id) const {
+    const auto found = std::ranges::find(campaigns, id, &Campaign::id);
+    return found == campaigns.end() ? nullptr : &*found;
+}
+
+void Scene::remove_campaign(int id, bool with_things) {
+    const Campaign* campaign = find_campaign(id);
+    if (!campaign) return;
+    const std::vector<int> things = campaign->things;
+    campaigns.remove_if([id](const Campaign& one) { return one.id == id; });
+    if (!with_things) return;
+    const auto is_part = [&](const auto& thing) { return std::ranges::contains(things, thing.id); };
+    map.captures.remove_if(is_part);
+    map.attacks.remove_if(is_part);
+    map.relations.remove_if(is_part);
+    sounds.remove_if(is_part);
+    for (const int thing : things) if (find(thing) || find_group(thing)) remove(thing);
+}
+
 Object* Scene::find(int id) {
     const auto found = std::ranges::find(objects, id, &Object::id);
     return found == objects.end() ? nullptr : &*found;
@@ -550,7 +574,7 @@ Camera Scene::camera_at(double frame) const {
 const std::string& MapLayer::owner_at(const std::string& region, const std::string& original, double frame) const {
     const Capture* latest = nullptr;
     for (const Capture& capture : captures) {
-        if (capture.region != region || frame < capture.frame + capture.length) continue;
+        if (capture.pushed_back || capture.region != region || frame < capture.frame + capture.length) continue;
         if (!latest || capture.frame >= latest->frame) latest = &capture;
     }
     if (latest) return latest->owner;

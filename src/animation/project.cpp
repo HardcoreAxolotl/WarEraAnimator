@@ -16,7 +16,7 @@ namespace {
 
 using json = nlohmann::ordered_json;  // keeps the version first and the file readable
 
-constexpr int current_version = 8;  // raise it when the format changes, and keep reading the old ones
+constexpr int current_version = 9;  // raise it when the format changes, and keep reading the old ones
 
 // Kinds are saved by name, so their order in the code can change.
 template <class Enum, class Names>
@@ -384,6 +384,7 @@ json write(const MapLayer& map) {
              {"capitals", map.capitals},
              {"battles", map.battles},
              {"battle_cards", map.battle_cards},
+             {"own_cards", map.own_cards},
              {"details", map.details},
              {"cut_off_land", map.cut_off_land},
              {"sea_lines", map.sea_lines},
@@ -421,7 +422,8 @@ json write(const MapLayer& map) {
                                    {"length", capture.length},
                                    {"region", capture.region},
                                    {"owner", capture.owner},
-                                   {"id", capture.id}});
+                                   {"id", capture.id},
+                                   {"pushed_back", capture.pushed_back}});
     }
     return out;
 }
@@ -435,6 +437,7 @@ MapLayer read_map(const json& in) {
     map.capitals = in.value("capitals", true);
     map.battles = in.value("battles", true);
     map.battle_cards = in.value("battle_cards", false);  // new in version 7: older films stay as they were
+    map.own_cards = in.value("own_cards", std::set<std::string>{});  // new in version 9
     map.details = in.value("details", true);
     map.cut_off_land = in.value("cut_off_land", true);
     map.sea_lines = in.value("sea_lines", true);
@@ -446,7 +449,8 @@ MapLayer read_map(const json& in) {
                                        .length = capture.at("length").get<std::int32_t>(),
                                        .region = capture.at("region").get<std::string>(),
                                        .owner = capture.at("owner").get<std::string>(),
-                                       .id = capture.value("id", 0)});
+                                       .id = capture.value("id", 0),
+                                       .pushed_back = capture.value("pushed_back", false)});  // new in version 9
     }
     // new in version 3
     for (const json& change : in.value("relations", json::array())) {
@@ -509,6 +513,27 @@ void save_project(const Scene& scene, const std::filesystem::path& file) {
     }
     out["markers"] = json::array();
     for (const Marker& marker : scene.markers) out["markers"].push_back({{"frame", marker.frame}, {"name", marker.name}, {"color", marker.color}, {"id", marker.id}});
+    out["campaigns"] = json::array();
+    for (const Campaign& campaign : scene.campaigns) {
+        const AttackSettings& how = campaign.settings;
+        out["campaigns"].push_back({{"id", campaign.id},
+                                    {"name", campaign.name},
+                                    {"start", campaign.start},
+                                    {"things", campaign.things},
+                                    {"attackers", how.attackers},
+                                    {"defenders", how.defenders},
+                                    {"regions", how.regions},
+                                    {"bases", how.bases},
+                                    {"length", how.length},
+                                    {"part", how.part},
+                                    {"order", attack_order_names[static_cast<std::size_t>(how.order)]},
+                                    {"ending", attack_ending_names[static_cast<std::size_t>(how.ending)]},
+                                    {"seed", how.seed},
+                                    {"tanks", how.tanks},
+                                    {"ships", how.ships},
+                                    {"jets", how.jets},
+                                    {"cards", how.cards}});
+    }
     out["links"] = json::array();
     for (const Link& link : scene.links) {
         out["links"].push_back({{"id", link.id},
@@ -611,6 +636,18 @@ Scene load_project(const std::filesystem::path& file, bool* before_rules) {
     for (const json& marker : in.value("markers", json::array())) {
         scene.markers.push_back({marker.at("frame").get<std::int32_t>(), marker.at("name").get<std::string>(), marker.at("color").get<Value>(), marker.at("id").get<int>()});
     }
+    for (const json& one : in.value("campaigns", json::array())) {  // new in version 9
+        using Names = std::vector<std::string>;
+        scene.campaigns.push_back({.id = one.at("id").get<int>(), .name = one.at("name").get<std::string>(), .start = one.at("start").get<std::int32_t>(),
+                                   .settings = {.attackers = one.at("attackers").get<Names>(), .defenders = one.at("defenders").get<Names>(),
+                                                .regions = one.at("regions").get<Names>(), .bases = one.at("bases").get<Names>(),
+                                                .length = one.at("length").get<std::int32_t>(), .part = one.at("part").get<float>(),
+                                                .order = find_name<AttackOrder>(one.at("order"), attack_order_names),
+                                                .ending = find_name<AttackEnding>(one.at("ending"), attack_ending_names), .seed = one.at("seed").get<int>(),
+                                                .tanks = one.at("tanks").get<bool>(), .ships = one.at("ships").get<bool>(),
+                                                .jets = one.at("jets").get<bool>(), .cards = one.at("cards").get<bool>()},
+                                   .things = one.at("things").get<std::vector<int>>()});
+    }
     for (const json& link : in.value("links", json::array())) {
         scene.links.push_back({link.at("id").get<int>(), find_name<Part>(link.at("part"), part_names), link.at("to").get<int>(),
                                find_name<Part>(link.at("to_part"), part_names), link.at("to_end").get<bool>(), link.at("offset").get<std::int32_t>()});
@@ -627,6 +664,7 @@ Scene load_project(const std::filesystem::path& file, bool* before_rules) {
     check_ids(scene.sounds);
     check_ids(scene.cuts);
     check_ids(scene.markers);
+    check_ids(scene.campaigns);
     settle_links(scene, scene);
     return scene;
 }
