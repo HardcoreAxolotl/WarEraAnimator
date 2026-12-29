@@ -115,6 +115,11 @@ Scene make_demo_scene() {
     fleet.face_ahead = false;
     fleet.facing = 160;
 
+    // Tanks cannot swim: they drive to the coast of Crete, take landing ships, and drive on in Libya.
+    Group& landing_force = add_group(scene, "Tank", "Greece's landing", greece, 4, place(24.7, 35.25), place(21.9, 32.3), 180, 335);
+    landing_force.by_ship = true;
+    landing_force.camp = Formation::line;
+
     Group& jets = add_group(scene, "Jet", "Air cover", egypt, 3, place(31.0, 32.6), place(24.0, 32.0), 100, 180);
     jets.after = AfterArrival::circle;
 
@@ -252,7 +257,18 @@ Scene make_demo_scene() {
     link(scene, battle_of_greece, {{fleet.id}, true});
     link(scene, {landing.id}, {war_of(greece)});
     link(scene, {missiles.id}, {battle_of_greece});
+    link(scene, {landing_force.id}, {war_of(greece)});
     link(scene, sound_of("explosion.ogg"), {{missiles.id}, true});
     link(scene, capture_of(benghazi), {battle_of_greece, true});
+
+    // Names for the big moments. Only the editor shows them, above the timeline. They go along too.
+    const auto add_marker = [&](const std::string& name, const Value& color, const Moment& moment) {
+        const int id = scene.next_id++;
+        scene.markers.push_back({.frame = *frame_of(scene, moment), .name = name, .color = color, .id = id});
+        link(scene, {id}, moment);
+    };
+    add_marker("Egypt attacks", {0.93f, 0.36f, 0.33f, 1}, {war_of(egypt)});
+    add_marker("Greece attacks", {0.36f, 0.68f, 0.95f, 1}, {war_of(greece)});
+    add_marker("Tanks on the beach", {0.95f, 0.72f, 0.25f, 1}, {{landing_force.id}, true});
     return scene;
 }

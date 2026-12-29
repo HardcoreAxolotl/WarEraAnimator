@@ -98,13 +98,9 @@ Object& add_object(Editor& editor, Shape shape, const std::string& name) {
     object.anchor = {0.5f, 0.5f};  // in the UI, the middle of the picture is 0, 0
     if (editor.adds_to_board && editor.assets.world && editor.scene.map.shown) {
         editor.scene.set_layer(object, true, editor.frame);
-        // Its size does not depend on where the camera is right now: everything on the board has one scale.
-        object.width = object.height = 200 * units::board_scale;
-        if (shape == Shape::battle) object.width = 400 * units::board_scale;
-        if (shape == Shape::text) object.height = 100 * units::board_scale;
-    } else if (shape == Shape::battle) {
-        object.width = 460;
     }
+    // It does not depend on where the camera is right now: everything on the board has one scale.
+    if (shape != Shape::unit) set_usual_size(editor, object);  // a unit has no kind yet
     editor.select(object.id);
     show_tab("Inspector");
     return object;
@@ -128,7 +124,6 @@ void add_image(Editor& editor, const std::filesystem::path& file) {
 
 static void add_card(Editor& editor, animation::PlayerCard card) {
     Object& object = add_object(editor, Shape::player, card.name);
-    object.width *= 0.45f;
     object.player = std::move(card);
     editor.go_to(editor.frame);
     editor.placing = Placing::object;

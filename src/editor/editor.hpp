@@ -403,6 +403,15 @@ void show_marker(Editor& editor, animation::Marker& marker);
 void ask_time(Editor& editor);  // insert time at the playhead, or take some away
 void show_time_window(Editor& editor);
 
+// See sizes.cpp. How big new things are is in the settings.
+void set_usual_size(const Editor& editor, animation::Object& object);
+void set_usual_size(const Editor& editor, animation::Group& group);
+void show_usual_size(Editor& editor, animation::Object& object);  // in the Inspector: "Make new ones this big"
+void show_usual_size(Editor& editor, animation::Group& group);
+void show_size_settings(Editor& editor);
+
+void draw_map_choice(SkCanvas& canvas, const Editor& editor);  // the selected countries and regions, on top of the picture
+
 void start_report(Editor& editor);
 void show_report(Editor& editor);
 

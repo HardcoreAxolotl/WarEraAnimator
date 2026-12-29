@@ -26,8 +26,12 @@ void show_units(Editor& editor, Group& group) {
             const std::string name(unit.name);
             if (name == "Explosion" || !ImGui::Selectable(name.c_str(), name == group.unit)) continue;
             // The new ones have the size that suits them.
-            if (const units::UnitInfo* old = units::find(group.unit)) group.length *= unit.map_size / old->map_size;
+            const float before = group.length;
+            set_usual_size(editor, group);
+            const float bigger = before / group.length;
             group.unit = name;
+            set_usual_size(editor, group);
+            group.length *= bigger;
             group.after = usual_after_arrival(name);
         }
         ImGui::EndCombo();
@@ -38,6 +42,7 @@ void show_units(Editor& editor, Group& group) {
 
     ImGui::DragFloat(ui::field("Length"), &group.length, group.length * 0.01f, 0.01f, 100000.0f, "%.3g", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SetItemTooltip("Of one unit, in hundredths of a degree");
+    show_usual_size(editor, group);
     bool steady = group.made_at_zoom > 0;
     if (ImGui::Checkbox("Stay readable when zooming", &steady)) {
         const double zoom = editor.scene.camera_at(editor.frame).zoom;
@@ -185,7 +190,7 @@ Group& add_group(Editor& editor, const units::UnitInfo& unit) {
     group.country = country;
     group.color = {unit.color.fR, unit.color.fG, unit.color.fB, 1};
     const auto pixel = static_cast<float>(map_units / camera.zoom);
-    group.length = unit.map_size * units::board_scale;
+    set_usual_size(editor, group);
     group.after = usual_after_arrival(group.unit);
     group.depart = editor.whole_frame();
     group.arrive = group.depart + static_cast<std::int32_t>(3 * editor.scene.frames_per_second);

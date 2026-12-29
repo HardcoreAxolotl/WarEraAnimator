@@ -40,7 +40,9 @@ std::string to_text(const Settings& settings) {
                    {"frames_per_second", settings.frames_per_second},
                    {"show_meter", settings.show_meter},
                    {"recent", settings.recent},
-                   {"hotkeys", settings.hotkeys}};
+                   {"hotkeys", settings.hotkeys},
+                   {"map_sizes", settings.map_sizes},
+                   {"screen_sizes", settings.screen_sizes}};
     return out.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
 }
 
@@ -67,6 +69,13 @@ Settings settings_from(const std::string& text) {
     }
     if (const auto hotkeys = in.find("hotkeys"); hotkeys != in.end() && hotkeys->is_object()) {
         for (const auto& [name, key] : hotkeys->items()) if (key.is_string()) settings.hotkeys[name] = key.get<std::string>();
+    }
+    for (const auto& [name, sizes] : {std::pair("map_sizes", &settings.map_sizes), std::pair("screen_sizes", &settings.screen_sizes)}) {
+        const auto found = in.find(name);
+        if (found == in.end() || !found->is_object()) continue;
+        for (const auto& [kind, size] : found->items()) {
+            if (size.is_number() && size.get<double>() > 0) (*sizes)[kind] = static_cast<float>(std::clamp(size.get<double>(), static_cast<double>(smallest_size), static_cast<double>(biggest_size)));
+        }
     }
     return settings;
 }

@@ -7,6 +7,8 @@
 
 #include "animation/view_options.hpp"
 
+inline constexpr float smallest_size = 0.05f, biggest_size = 20;  // for map_sizes and screen_sizes
+
 // What the editor remembers about you, and not about one film. It is in settings.json in the data folder.
 struct Settings {
     animation::ViewOptions view;
@@ -17,6 +19,9 @@ struct Settings {
     bool show_meter = false;    // how long one picture takes
     std::vector<std::string> recent;            // project files, the newest first
     std::map<std::string, std::string> hotkeys;  // only the changed ones: "focus" -> "Ctrl+F". Empty: no key
+
+    // How big new things are, compared to the usual size. Only the changed ones: "Tank" -> 1.5
+    std::map<std::string, float> map_sizes, screen_sizes;
 
     void opened(const std::string& project);  // puts it at the top of `recent`
     bool operator==(const Settings&) const = default;

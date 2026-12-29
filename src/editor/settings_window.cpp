@@ -216,6 +216,10 @@ void show_settings(Editor& editor) {
                 show_preview_settings(editor.settings);
                 ImGui::EndTabItem();
             }
+            if (ImGui::BeginTabItem("Sizes")) {
+                show_size_settings(editor);
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem("Hotkeys")) {
                 show_hotkey_settings(editor);
                 ImGui::EndTabItem();

@@ -458,6 +458,7 @@ static void show_object_inspector(Editor& editor, Object& object) {
     if (object.shape == Shape::path) show_path(editor, object);
     else if (object.shape == Shape::battle) show_battle(editor, object);
     else if (ui::section(object.shape == Shape::unit || object.shape == Shape::text || object.shape == Shape::image || object.shape == Shape::player ? kind : "Shape")) show_shape(editor, object);
+    show_usual_size(editor, object);
 
     if (ui::section("Animate")) {
         for (std::size_t i = 0; i < property_count; ++i) {

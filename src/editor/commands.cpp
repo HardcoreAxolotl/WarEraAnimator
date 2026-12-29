@@ -38,6 +38,7 @@ static void escape(Editor& editor) {
         editor.placing = Placing::none;
         return;
     }
+    if (std::exchange(editor.world_window.paint, false)) return;
     editor.select(0);
     editor.map_choice = {};
     editor.forget_selection();
@@ -76,7 +77,7 @@ static constexpr Command commands[]{
     {"duplicate", "Duplicate", edit, ImGuiMod_Ctrl | ImGuiKey_D, duplicate_selected, has_things},
     {"delete", "Delete", edit, ImGuiKey_Delete, remove, can_copy},
     {"select_all", "Select everything", edit, ImGuiMod_Ctrl | ImGuiKey_A, all},
-    {"select_none", "Stop placing, or select nothing", edit, ImGuiKey_Escape, escape},
+    {"select_none", "Stop placing or painting, or select nothing", edit, ImGuiKey_Escape, escape},
     {"next_thing", "Select the next thing", edit, ImGuiKey_Tab, [](Editor& e) { select_next(e, 1); }, nullptr, true},
     {"last_thing", "Select the thing before", edit, ImGuiMod_Shift | ImGuiKey_Tab, [](Editor& e) { select_next(e, -1); }, nullptr, true},
     {"hide", "Hide or show", edit, ImGuiKey_H, hide_selected, has_things},

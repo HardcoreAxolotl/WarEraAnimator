@@ -142,6 +142,15 @@ Read this file at the start of a version, not the old conversations. Tick a box 
 - Things that are in the timeline but not in the Inspector (captures, wars, attacks, sounds, markers) show their link in the Easing window.
 - Projects are version 8.
 
+**1.3.1 (issues #1 and #2 on GitHub):**
+- [x] Selected countries can always be seen: a tint and a border, also with Guides off and when the camera is inside a country.
+  It is drawn by `draw_map_choice`, after the film's picture, so it is never in an exported film.
+- [x] The preview says so when "Paint regions" is on, because then a click does not select. Escape or Stop ends it.
+- [x] Settings > Sizes: how big new things are, for every kind, on the map and on the screen. `sizes.cpp` is the only place that
+  knows the size of a new thing. "Make new ones this big" in the Inspector, and one button to resize a whole film.
+- [x] The default film shows what is new since 1.2: a landing with ships, markers and links. Every version from now on adds its
+  own features to it (`demo_scene.cpp`), and `problems()` stays empty for it.
+
 ---
 
 ## 1.4 Attacks

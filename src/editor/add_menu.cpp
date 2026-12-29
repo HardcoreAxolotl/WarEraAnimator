@@ -24,7 +24,7 @@ void add_unit(Editor& editor, const units::UnitInfo& unit) {
     editor.last_unit = name;
     Object& object = add_object(editor, Shape::unit, name);
     object.unit = name;
-    object.width *= (object.on_map ? unit.map_size : unit.size) / 200.0f;  // it was made 200 long
+    set_usual_size(editor, object);
     object.track(Property::color).base = {unit.color.fR, unit.color.fG, unit.color.fB};
     object.trail = true;
     if (name == "Explosion") object.start = editor.whole_frame();  // it goes off when it appears
@@ -51,7 +51,6 @@ void add_text(Editor& editor) {
 
 void add_path(Editor& editor) {
     Object& path = add_object(editor, Shape::path, "Path");
-    path.outline = path.width * 0.025f;  // 5 when it is 200 wide, like every new object
     path.path.depart = editor.whole_frame();
     path.path.arrive = path.path.depart + static_cast<std::int32_t>(3 * editor.scene.frames_per_second);
     editor.go_to(editor.frame);

@@ -127,7 +127,8 @@ static void broken_settings_are_no_problem() {
     CHECK(settings_from("") == Settings{});
     CHECK(settings_from("{ this is not json") == Settings{});
     CHECK(settings_from("[1, 2]") == Settings{});
-    const Settings odd = settings_from(R"({"quality": 900, "quality_playing": "low", "frames_per_second": -1e300, "view": {"clouds": 3, "trails": false}, "recent": [1, "a.json"], "hotkeys": {"focus": 7, "hide": "J"}})");
+    const Settings odd = settings_from(R"({"quality": 900, "quality_playing": "low", "frames_per_second": -1e300, "view": {"clouds": 3, "trails": false}, "recent": [1, "a.json"], "hotkeys": {"focus": 7, "hide": "J"}, "map_sizes": {"Tank": 1.5, "Jet": "big", "Text": 1e9, "Truck": -2}, "screen_sizes": 4})");
+    CHECK(odd.map_sizes == (std::map<std::string, float>{{"Tank", 1.5f}, {"Text", biggest_size}}) && odd.screen_sizes.empty());
     CHECK(odd.quality == 3 && odd.quality_playing == 1 && odd.frames_per_second == 0);
     CHECK(odd.view.clouds && !odd.view.trails);
     CHECK(odd.recent == std::vector<std::string>{"a.json"});

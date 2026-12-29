@@ -48,6 +48,7 @@ struct Drawn {
     animation::ViewOptions view;
     std::shared_ptr<const warera::World> world;
     decltype(Assets::pictures) pictures;
+    MapChoice chosen;
     bool operator==(const Drawn&) const = default;
 };
 
@@ -84,7 +85,7 @@ ImTextureID draw_picture(AppState& state) {
         if (!state.preview) return {};  // too big for the graphics card
     }
     // The last picture is still good if nothing has changed, or if the next one is not due yet.
-    const Drawn now{editor.frame, editor.scene.look_through.camera, editor.scene.look_through.free, settings.view, editor.assets.world, editor.assets.pictures};
+    const Drawn now{editor.frame, editor.scene.look_through.camera, editor.scene.look_through.free, settings.view, editor.assets.world, editor.assets.pictures, editor.map_choice};
     const double time = ImGui::GetTime();
     const bool is_due = !editor.playing || settings.frames_per_second == 0 || time - state.drawn_at >= 0.999 / settings.frames_per_second;
     if (new_size || (is_due && (now != state.drawn || editor.scene != state.drawn_scene))) {
@@ -94,6 +95,7 @@ ImTextureID draw_picture(AppState& state) {
         canvas.scale(static_cast<float>(width) / static_cast<float>(editor.scene.width), static_cast<float>(height) / static_cast<float>(editor.scene.height));
         if (settings.view == animation::ViewOptions{}) draw_scene(canvas, editor.assets, editor.scene, editor.frame);
         else draw_scene(canvas, editor.assets, animation::leave_out(editor.scene, settings.view), editor.frame);
+        draw_map_choice(canvas, editor);
         canvas.restore();
         state.skia_context->flushAndSubmit(state.preview.get());
         const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

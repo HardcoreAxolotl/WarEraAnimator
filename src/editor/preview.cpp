@@ -12,6 +12,9 @@
 #include "editor/editor.hpp"
 #include "editor/ui.hpp"
 #include "group_render.hpp"
+#include "include/core/SkCanvas.h"
+#include "include/core/SkPaint.h"
+#include "include/core/SkPathBuilder.h"
 #include "map.hpp"
 #include "render.hpp"
 
@@ -97,29 +100,52 @@ void select_box(Editor& editor, const SkRect& box, bool has_map) {
 
 }  // namespace
 
-// The outlines of the selected countries and regions. The main one is the brightest.
-static void draw_map_choice(const Editor& editor, ImVec2 corner, float scale) {
+// It is a part of the preview's picture, and never of the film. The main one is white, and the others are blue. The tint
+// shows what is selected also when the camera is so close that no border is in sight.
+void draw_map_choice(SkCanvas& canvas, const Editor& editor) {
+    if (!editor.assets.world || !editor.scene.map.shown || !editor.map_choice.country) return;
     const warera::World& world = *editor.assets.world;
     const std::vector<MapPick> picks = editor.map_choice.all();
+    const int main = static_cast<int>(picks.size()) - 1;
     std::vector<int> inside(world.regions.size(), -1);  // which pick
-    for (int i = 0; i < static_cast<int>(picks.size()); ++i) {
+    for (int i = 0; i <= main; ++i) {
         for (std::size_t region = 0; region < inside.size(); ++region) if (is_picked(editor, picks[static_cast<std::size_t>(i)], static_cast<int>(region))) inside[region] = i;
     }
-    const int main = static_cast<int>(picks.size()) - 1;
-    ImDrawList& draw = *ImGui::GetWindowDrawList();
-    draw.PushClipRect(corner, ImVec2(corner.x + static_cast<float>(editor.scene.width) * scale, corner.y + static_cast<float>(editor.scene.height) * scale), true);
     const SkMatrix matrix = map_matrix(editor.scene, editor.frame);
-    for (const warera::Border& border : world.level_for(editor.scene.camera_at(editor.frame).zoom).borders) {
-        const int a = inside[static_cast<std::size_t>(border.a)], b = border.b >= 0 ? inside[static_cast<std::size_t>(border.b)] : -1;
-        if (a == b) continue;
-        for (const SkPoint& map_point : border.points) {
-            const SkPoint place = matrix.mapPoint(map_point);
-            draw.PathLineTo(ImVec2(corner.x + place.x() * scale, corner.y + place.y() * scale));
-        }
-        const bool bright = a == main || b == main;
-        draw.PathStroke(bright ? IM_COL32(255, 255, 255, 255) : IM_COL32(120, 200, 255, 255), 2.0f);
+    const float scale = matrix.mapVector(1, 0).length(), pixel = static_cast<float>(std::min(editor.scene.width, editor.scene.height)) / 720.0f / std::max(scale, 1e-6f);
+    const warera::Level& level = world.level_for(editor.scene.camera_at(editor.frame).zoom);
+    canvas.save();
+    canvas.concat(matrix);
+    SkPaint tint;  // without smooth edges, or there would be lines between the regions
+    for (std::size_t region = 0; region < inside.size(); ++region) {
+        if (inside[region] < 0 || editor.playing) continue;  // while it plays, the units keep their own colors
+        tint.setColor4f(inside[region] == main ? SkColor4f{1, 1, 1, 0.20f} : SkColor4f{0.35f, 0.75f, 1, 0.24f});
+        canvas.drawPath(level.paths[region], tint);
     }
-    draw.PopClipRect();
+    SkPathBuilder bright, blue;
+    for (const warera::Border& border : level.borders) {
+        const int a = inside[static_cast<std::size_t>(border.a)], b = border.b >= 0 ? inside[static_cast<std::size_t>(border.b)] : -1;
+        if (a == b || border.points.empty()) continue;
+        SkPathBuilder& line = a == main || b == main ? bright : blue;
+        line.moveTo(border.points.front());
+        for (const SkPoint& point : border.points) line.lineTo(point);
+    }
+    const auto draw = [&](const SkPath& path, SkColor4f color) {
+        SkPaint paint;
+        paint.setAntiAlias(true);
+        paint.setStyle(SkPaint::kStroke_Style);
+        paint.setStrokeJoin(SkPaint::kRound_Join);
+        paint.setStrokeCap(SkPaint::kRound_Cap);
+        paint.setColor4f({0, 0, 0, 0.75f});  // a dark edge: also seen on snow
+        paint.setStrokeWidth(5.5f * pixel);
+        canvas.drawPath(path, paint);
+        paint.setColor4f(color);
+        paint.setStrokeWidth(3 * pixel);
+        canvas.drawPath(path, paint);
+    };
+    draw(blue.detach(), {0.47f, 0.78f, 1, 1});
+    draw(bright.detach(), {1, 1, 1, 1});
+    canvas.restore();
 }
 
 // In place of the map while there is none: what is going on, and what to do about it.
@@ -172,6 +198,13 @@ void show_preview(Editor& editor, ImTextureID picture) {
     } else if (const Object* live = editor.scene.live_camera(editor.frame)) {
         ImGui::SameLine(0, 20);
         ImGui::TextDisabled("Camera: %s", live->name.c_str());
+    }
+    if (editor.world_window.paint) {  // a click does not select anything then, so it has to be seen from here
+        ImGui::SameLine(0, 20);
+        ImGui::TextColored(ui::warning, "Painting land");
+        ImGui::SameLine();
+        if (ImGui::Button("Stop")) editor.world_window.paint = false;
+        ImGui::SetItemTooltip("Then a click selects countries again (Escape)");
     }
     ImGui::SameLine();
     ui::help("Click: select. Drag: move. Right-click: everything you can do with it.\nScroll: zoom the camera. Drag with the right button: move the camera.\nClick a country once for all of it, and again, or double-click, for one region.\nCtrl+click selects more, and Ctrl+drag draws a box.");
@@ -268,7 +301,6 @@ void show_preview(Editor& editor, ImTextureID picture) {
         object = editor.object();
     }
 
-    if (has_map && editor.show_guides && editor.map_choice.country) draw_map_choice(editor, corner, scale);
     if (object && object->shape != animation::Shape::camera && editor.show_guides && object->exists_at(editor.frame)) {
         ImDrawList& draw = *ImGui::GetWindowDrawList();
         draw.PushClipRect(corner, ImVec2(corner.x + size.x, corner.y + size.y), true);
