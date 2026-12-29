@@ -89,6 +89,7 @@ std::vector<std::int32_t> moments(const Scene& scene, int id) {
     }
     if (id == 0) {
         for (const CameraCut& cut : scene.cuts) frames.push_back(cut.frame);
+        for (const Marker& marker : scene.markers) frames.push_back(marker.frame);
         for (const Sound& sound : scene.sounds) frames.insert(frames.end(), {sound.start, sound.end});
         for (const Capture& capture : scene.map.captures) frames.push_back(capture.frame);
         for (const RelationChange& change : scene.map.relations) frames.push_back(change.frame);

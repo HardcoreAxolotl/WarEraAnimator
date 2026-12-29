@@ -67,11 +67,27 @@ void show_easing(Editor& editor) {
     for (animation::Effect* effect : editor.selected_effects) eases.push_back(&effect->ease);
     if (!editor.selected_sounds.empty()) {
         show_sound(editor, *editor.selected_sounds.front());
+        show_link(editor, {editor.selected_sounds.front()->id}, "Together with");
         ImGui::End();
         return;
     }
+    if (!editor.selected_markers.empty()) {
+        show_marker(editor, *editor.selected_markers.front());
+        ImGui::End();
+        return;
+    }
+    const auto on_the_map = [&](const auto& selected) {  // these have nothing to ease, but they can wait for something
+        if (selected.empty()) return false;
+        const animation::Thing thing{selected.front()->id};
+        ImGui::TextWrapped("%s", moment_name(editor, {thing}).c_str());
+        show_link(editor, thing, "Together with");
+        ImGui::End();
+        return true;
+    };
+    if (on_the_map(editor.selected_relations) || on_the_map(editor.selected_attacks) || on_the_map(editor.selected_captures)) return;
     if (!editor.selected_cuts.empty()) {  // where this key of the camera row switches to
         show_cut(editor, *editor.selected_cuts.front());
+        show_link(editor, {editor.selected_cuts.front()->id}, "Together with");
         if (editor.selected_cuts.front()->fly == 0 && eases.empty()) {
             ImGui::End();
             return;

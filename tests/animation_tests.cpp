@@ -6,6 +6,7 @@
 #include <iterator>
 
 #include "animation/history.hpp"
+#include "animation/links.hpp"
 #include "animation/project.hpp"
 #include "animation/scene.hpp"
 
@@ -230,10 +231,12 @@ static void test_project_file() {
     object.track(Property::position).after_last = AfterLast::keep_going;
 
     const auto file = std::filesystem::temp_directory_path() / "war_era_animator_test.json";
+    give_ids(scene);  // or loading would do it
     save_project(scene, file);
     CHECK(load_project(file) == scene);
 
     scene.find(tank)->parent = object.id;  // a circle must not hang the editor
+    give_ids(scene);  // or loading would do it
     save_project(scene, file);
     const Scene loaded = load_project(file);
     CHECK((loaded.objects[0].parent == 0) != (loaded.objects[1].parent == 0));

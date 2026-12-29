@@ -3,6 +3,7 @@
 #include <memory>
 #include <vector>
 
+#include "animation/events.hpp"
 #include "animation/march.hpp"
 #include "render.hpp"
 
@@ -16,7 +17,6 @@ animation::IsLand land_of(const Assets& assets);
 // Where everyone in this group goes. It is made when it is first needed.
 std::shared_ptr<const animation::March> march_of(const Assets& assets, const animation::Scene& scene, const animation::Group& group);
 float group_size(const animation::Scene& scene, const animation::Group& group, double frame);  // see steady_size()
-std::vector<double> loss_frames(const animation::Scene& scene, const animation::Group& group);  // when its units are destroyed
 SkPoint goal_of(const animation::Scene& scene, const animation::Group& group);  // in map units
 SkMatrix group_matrix(const animation::Scene& scene, double frame);  // from map units to the picture
 

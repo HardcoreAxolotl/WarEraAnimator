@@ -208,6 +208,10 @@ void show_group(Editor& editor, Group& group) {
     }
     if (ui::section("Formation")) show_formation(group);
     if (ui::section("Fight")) show_fight(editor, group);
+    if (ui::section("Linked in time")) {
+        show_link(editor, {group.id}, "Leave with");
+        if (group.target != 0) show_link(editor, {group.id, animation::Part::fight}, "Shoot with");
+    }
     if (ui::section("Look", false)) {
         ImGui::Checkbox("Trails", &group.trails);
         ImGui::SetItemTooltip("Tracks, dust, foam or smoke behind them");

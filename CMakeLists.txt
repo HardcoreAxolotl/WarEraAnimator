@@ -92,6 +92,9 @@ add_test(NAME control COMMAND control_tests)
 add_executable(rules_tests tests/rules_tests.cpp)
 target_link_libraries(rules_tests PRIVATE animation)
 add_test(NAME rules COMMAND rules_tests)
+add_executable(time_tests tests/time_tests.cpp)
+target_link_libraries(time_tests PRIVATE animation)
+add_test(NAME time COMMAND time_tests)
 
 # ---- the editor: every other .cpp under src/ ----
 file(GLOB_RECURSE editor_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)

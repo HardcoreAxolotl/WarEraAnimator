@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "animation/links.hpp"
 #include "animation/clipboard.hpp"
 #include "animation/history.hpp"
 #include "animation/rules.hpp"
@@ -188,6 +189,9 @@ struct Timeline {
 struct Editor {
     animation::Scene scene = make_demo_scene();
     animation::History history{scene};
+    animation::Scene settled = scene;  // as it was when the links were last followed
+    bool time_open = false;            // the window for more or less time
+    float time_seconds = 1;
     Assets assets;
     std::filesystem::path data_folder;  // where the worlds are saved
 
@@ -225,6 +229,7 @@ struct Editor {
     std::vector<animation::Attack*> selected_attacks;
     std::vector<animation::CameraCut*> selected_cuts;
     std::vector<animation::Sound*> selected_sounds;
+    std::vector<animation::Marker*> selected_markers;
     Timeline timeline;
 
     std::filesystem::path project_file;    // empty until it is saved for the first time
@@ -386,6 +391,17 @@ void draw_bad_places(Editor& editor, ImVec2 corner, float scale);  // red, while
 void fix_path(Editor& editor, int path);
 void show_problem(Editor& editor, int id);  // in the Inspector: what is wrong with it, and what can be done
 void show_problem_list(Editor& editor);     // in the status bar
+
+// See links.cpp: what starts together with what.
+void update_links(Editor& editor);  // whatever follows something that was moved goes along
+std::string moment_name(const Editor& editor, animation::Moment moment);
+std::string link_text(const Editor& editor, const animation::Link& link);  // "0.50 s after: Egypt attacks Fezzan"
+void show_link(Editor& editor, animation::Thing thing, const char* name);  // in the Inspector
+void show_link_choice(Editor& editor, animation::Thing thing);             // the list, in a menu
+void add_marker(Editor& editor);  // at the playhead
+void show_marker(Editor& editor, animation::Marker& marker);
+void ask_time(Editor& editor);  // insert time at the playhead, or take some away
+void show_time_window(Editor& editor);
 
 void start_report(Editor& editor);
 void show_report(Editor& editor);

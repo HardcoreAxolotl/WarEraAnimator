@@ -1,7 +1,9 @@
 #include "demo_scene.hpp"
 
+#include <algorithm>
 #include <string>
 
+#include "animation/links.hpp"
 #include "units.hpp"
 #include "warera/world.hpp"
 
@@ -167,6 +169,7 @@ Scene make_demo_scene() {
     // ---------------------------------------------------------------- war cards
     // The big one stands on the screen. All its numbers are made up; "Find real battles" fills in real ones.
     Object& battle = scene.add(Shape::battle, "Battle of Jabal al Akhdar");
+    const int battle_id = battle.id;
     battle.width = 370;
     battle.anchor = {1, 0.5f};  // from the middle of the right side
     battle.track(Property::position).base = {-215, 10};
@@ -228,5 +231,28 @@ Scene make_demo_scene() {
     scene.sounds.back().fade_out = 1.5f;
     add_sound(scene, "guns.ogg", SoundKind::effect, 140, 330, 0.6f);
     add_sound(scene, "explosion.ogg", SoundKind::effect, 262, 340, 1.0f);
+
+    // ---------------------------------------------------------------- what belongs together
+    // Move a declaration of war in the timeline, and its attack, card, sound and captures come along.
+    give_ids(scene);
+    const auto capture_of = [&](const std::string& region) { return Thing{std::ranges::find(scene.map.captures, region, &Capture::region)->id}; };
+    const auto war_of = [&](const std::string& country) {
+        return Thing{std::ranges::find_if(scene.map.relations, [&](const RelationChange& change) { return change.a == country && change.relation == Relation::war; })->id};
+    };
+    const auto sound_of = [&](const std::string& name) { return Thing{std::ranges::find_if(scene.sounds, [&](const Sound& sound) { return sound.file.ends_with(name); })->id}; };
+    const Thing battle_of_egypt{attackers.id, Part::fight}, battle_of_greece{fleet.id, Part::fight};
+    link(scene, {attackers.id}, {war_of(egypt)});
+    link(scene, battle_of_egypt, {{attackers.id}, true});
+    link(scene, {defenders.id, Part::fight}, {battle_of_egypt});
+    link(scene, {battle_id}, {battle_of_egypt});
+    link(scene, sound_of("guns.ogg"), {battle_of_egypt});
+    link(scene, capture_of(jabal), {battle_of_egypt, true});
+    link(scene, capture_of(kufra), {capture_of(jabal), true});
+    link(scene, {fleet.id}, {war_of(greece)});
+    link(scene, battle_of_greece, {{fleet.id}, true});
+    link(scene, {landing.id}, {war_of(greece)});
+    link(scene, {missiles.id}, {battle_of_greece});
+    link(scene, sound_of("explosion.ogg"), {{missiles.id}, true});
+    link(scene, capture_of(benghazi), {battle_of_greece, true});
     return scene;
 }

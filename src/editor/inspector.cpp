@@ -159,6 +159,8 @@ void show_times(Editor& editor, Object& object) {
     if (!until_the_end && ImGui::DragInt(ui::field("Disappears"), &object.end, 0.25f, 1, 100000)) {
         object.end = std::max(object.end, object.start + 1);
     }
+    show_link(editor, {object.id}, "Together with");
+    if (object.shape == Shape::path) show_link(editor, {object.id, animation::Part::travel}, "Travel starts with");
 }
 
 // Which layer it is in, and what it moves along with.

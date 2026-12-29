@@ -213,6 +213,7 @@ void save_project(Editor& editor) {
 
 void new_project(Editor& editor) {  // Ctrl+Z brings the old one back
     editor.scene = {};
+    editor.settled = editor.scene;
     editor.rules.old_film = false;
     editor.world_window.wants_map = true;
     editor.project_file.clear();
@@ -227,7 +228,7 @@ void open_project(Editor& editor, const std::filesystem::path& file) {
         editor.scene = animation::load_project(file, &editor.rules.old_film);
         editor.rules.moved.clear();
         editor.world_window.wants_map = false;  // the project says which map it has, if any
-        editor.saved_scene = editor.scene;
+        editor.saved_scene = editor.settled = editor.scene;
         editor.project_file = file;
         editor.pictures.errors.clear();
         editor.sounds.errors.clear();
@@ -292,6 +293,8 @@ void show_menu(Editor& editor) {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Film")) {
+            for (const char* id : {"marker", "time"}) command_item(editor, id);
+            ImGui::Separator();
             ImGui::Dummy({ImGui::GetFontSize() * 20, 0});
             show_film(editor);
             ImGui::EndMenu();

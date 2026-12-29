@@ -27,6 +27,9 @@ namespace {
 constexpr float degrees = 57.29578f;
 
 // Everything about one group that is needed more than once for a picture.
+using animation::random_at;
+using animation::Shot;
+
 struct Troop {
     const Group* group = nullptr;
     const units::UnitInfo* info = nullptr;
@@ -37,9 +40,6 @@ struct Troop {
     const Troop* target = nullptr;
     std::vector<double> dies;  // the frame for every unit. Very big: it survives
 };
-
-// Looks random, but the same numbers always give the same answer, from 0 to 1.
-float random_at(int a, int b, int c = 0) { return units::random_at(a * 17.31 + b * 3.77 + c * 91.13); }
 
 Stand stand_at(const Troop& troop, int member, double frame) {
     return troop.march->at(member, std::min(frame, troop.dies[static_cast<std::size_t>(member)]), troop.size);
@@ -67,12 +67,7 @@ std::vector<Troop> collect(const Assets& assets, const Scene& scene, double fram
         troop.target = &*found;
     }
     for (Troop& troop : troops) {
-        troop.dies.assign(static_cast<std::size_t>(std::max(1, troop.group->count)), 1e12);
-        const std::vector<double> losses = loss_frames(scene, *troop.group);
-        std::vector<int> order;
-        for (int i = 0; i < static_cast<int>(troop.dies.size()); ++i) order.push_back(i);
-        std::ranges::sort(order, {}, [&](int i) { return random_at(troop.group->id, i, 5); });
-        for (std::size_t i = 0; i < losses.size(); ++i) troop.dies[static_cast<std::size_t>(order[i])] = losses[i];
+        troop.dies = animation::ends_of_units(scene, *troop.group);
         if (troop.group->after != animation::AfterArrival::explode) continue;
         for (int i = 0; i < static_cast<int>(troop.dies.size()); ++i) {  // a missile is gone when it is there
             double& dies = troop.dies[static_cast<std::size_t>(i)];
@@ -168,33 +163,13 @@ void draw_route(SkCanvas& canvas, const Troop& troop, double frame, float pixel)
 
 // ---------------------------------------------------------------- the fight
 
-struct Shot {
-    double fired = 0, lands = 0;  // frames
-    int target = -1;              // which unit
-};
-
-// Everyone shoots at their own pace. Shot number `number` of this unit:
+// When they shoot is in animation/events.hpp.
 std::optional<Shot> shot_of(const Troop& troop, int member, int number, double rate) {
-    if (!troop.target || !troop.info->can_fire || number < 0) return std::nullopt;
-    const double pace = (1.1 + 0.8 * random_at(troop.group->id, member, 1)) * rate;
-    const double fired = troop.group->fight_start + (random_at(troop.group->id, member, 2) + number + 0.25 * random_at(member, number, 3)) * pace;
-    if (fired >= troop.group->fight_end || fired >= troop.dies[static_cast<std::size_t>(member)]) return std::nullopt;
-    // Aims at someone who is still there.
-    const Troop& enemy = *troop.target;
-    const int count = static_cast<int>(enemy.dies.size());
-    const int first = static_cast<int>(random_at(member, number, troop.group->id) * static_cast<float>(count));
-    for (int i = 0; i < count; ++i) {
-        const int target = (first + i) % count;
-        if (enemy.dies[static_cast<std::size_t>(target)] <= fired) continue;
-        return Shot{fired, fired + (0.28 + 0.12 * random_at(member, number, 7)) * rate, target};
-    }
-    return std::nullopt;
+    if (!troop.target || !troop.info->can_fire) return std::nullopt;
+    return animation::shot_of(*troop.group, member, number, rate, troop.dies, troop.target->dies);
 }
 
-int shots_until(const Troop& troop, int member, double frame, double rate) {
-    const double pace = (1.1 + 0.8 * random_at(troop.group->id, member, 1)) * rate;
-    return static_cast<int>(std::floor((frame - troop.group->fight_start) / pace));
-}
+int shots_until(const Troop& troop, int member, double frame, double rate) { return animation::shots_until(*troop.group, member, frame, rate); }
 
 template <class Do>
 void for_recent_shots(const Troop& troop, double frame, double rate, Do&& act) {
@@ -366,19 +341,6 @@ void draw_member(SkCanvas& canvas, const Troop& troop, int member, double frame,
 }  // namespace
 
 // ---------------------------------------------------------------- for everyone
-
-std::vector<double> loss_frames(const Scene& scene, const Group& group) {
-    double from = group.fight_start, to = group.fight_end;  // when somebody shoots at it
-    for (const Group& other : scene.groups) {
-        if (other.target != group.id || other.id == group.id || !units::find(other.unit)) continue;
-        from = other.fight_start;
-        to = other.fight_end;
-    }
-    const int losses = std::clamp(group.losses, 0, std::max(1, group.count));
-    std::vector<double> frames;
-    for (int i = 0; i < losses; ++i) frames.push_back(std::lerp(from, to, std::min((i + 1.0) / (losses + 0.35), 0.97)));
-    return frames;
-}
 
 SkPoint goal_of(const Scene& scene, const Group& group) {
     if (const animation::Object* path = scene.path_of(group.follows); path && !path->path.points.empty()) {

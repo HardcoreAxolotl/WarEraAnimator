@@ -6,6 +6,7 @@
 
 #include "animation/battle.hpp"
 #include "animation/mix.hpp"
+#include "animation/links.hpp"
 #include "animation/project.hpp"
 #include "animation/scene.hpp"
 #include "animation/timing.hpp"
@@ -152,6 +153,7 @@ static void saved_and_opened() {
     group.numbers = true;
     group.hit = 1234;
     const auto file = std::filesystem::temp_directory_path() / "war_tests_project.json";
+    give_ids(scene);  // or loading would do it
     save_project(scene, file);
     CHECK(load_project(file) == scene);
     std::filesystem::remove(file);

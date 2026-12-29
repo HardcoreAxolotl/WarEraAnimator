@@ -4,11 +4,14 @@
 #include <cmath>
 #include <optional>
 
+#include "animation/events.hpp"
 #include "group_render.hpp"
 #include "map.hpp"
 #include "render.hpp"
 #include "units.hpp"
 
+using animation::Event;
+using animation::EventKind;
 using animation::Group;
 using animation::Object;
 using animation::Scene;
@@ -33,25 +36,18 @@ SkVector shake_at(const Scene& scene, double frame) {
         }
         return *matrix;
     };
-    for (const Object& object : scene.objects) {
-        const double since = (frame - object.start) / rate;
-        if (object.shape != animation::Shape::unit || object.unit != "Explosion" || object.hidden || since < 0 || since >= 1 || !scene.on_board(object)) continue;
-        const SkMatrix ground = on_the_ground(scene, object, frame);
-        const float size = object.width * ground.mapVector(1, 0).length() * object_size(scene, object, frame) * on_picture().getScaleX();
-        add(since, size, on_picture().mapPoint(ground.mapPoint({0, 0})));
-    }
-    for (const Group& group : scene.groups) {
-        const bool bursts = group.after == animation::AfterArrival::explode;
-        if ((group.losses <= 0 && !bursts) || !group.exists_at(frame)) continue;
-        // Close enough: where the group is going to.
-        const SkPoint place = goal_of(scene, group);
-        const float size = group.length * group_size(scene, group, frame) * on_picture().getScaleX() * 1.25f;
-        const SkPoint middle = on_picture().mapPoint(place);
-        if (group.losses > 0) for (const double dies : loss_frames(scene, group)) add((frame - dies) / rate, size, middle);
-        if (bursts) {
-            const Object* path = scene.path_of(group.follows);
-            const double since = (frame - (path ? path->path.arrive : group.arrive)) / rate;
-            for (int i = 0; i < std::min(group.count, 8); ++i) add(since, size, middle);
+    for (const Event& event : animation::events_of(scene, animation::only(EventKind::explosion, EventKind::loss))) {
+        const double since = (frame - event.frame) / rate;
+        if (since < 0 || since >= 1) continue;
+        if (const Object* object = scene.find(event.id)) {
+            if (!scene.on_board(*object)) continue;
+            const SkMatrix ground = on_the_ground(scene, *object, frame);
+            const float size = object->width * ground.mapVector(1, 0).length() * object_size(scene, *object, frame) * on_picture().getScaleX();
+            add(since, size, on_picture().mapPoint(ground.mapPoint({0, 0})));
+        } else if (const Group* group = scene.find_group(event.id); group && (event.kind == EventKind::loss || event.number < 8)) {
+            // Close enough: where the group is going to.
+            const float size = group->length * group_size(scene, *group, frame) * on_picture().getScaleX() * 1.25f;
+            add(since, size, on_picture().mapPoint(goal_of(scene, *group)));
         }
     }
     if (amount < 0.05) return {0, 0};

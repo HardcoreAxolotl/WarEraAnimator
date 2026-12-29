@@ -6,6 +6,7 @@
 
 #include "include/core/SkFont.h"
 #include "include/core/SkRRect.h"
+#include "animation/events.hpp"
 #include "map.hpp"
 #include "map_icons.hpp"
 
@@ -34,9 +35,12 @@ void draw_announcements(SkCanvas& canvas, const Assets& assets, const Scene& sce
     const MapArt& art = *assets.art;
     const float unit = static_cast<float>(std::min(scene.width, scene.height)) / 720.0f;
     float top = 34 * unit;
-    for (const RelationChange& change : scene.map.relations) {
-        const double seconds = (frame - change.frame) / scene.frames_per_second;
-        if (!change.announce || seconds < 0 || seconds >= seconds_shown) continue;
+    using animation::EventKind;
+    for (const animation::Event& event : animation::events_of(scene, animation::only(EventKind::war, EventKind::alliance, EventKind::peace))) {
+        const double seconds = (frame - event.frame) / scene.frames_per_second;
+        const auto found = std::ranges::find(scene.map.relations, event.id, &RelationChange::id);
+        if (seconds < 0 || seconds >= seconds_shown || found == scene.map.relations.end() || !found->announce) continue;
+        const RelationChange& change = *found;
         const warera::Country* a = world.country(change.a);
         const warera::Country* b = world.country(change.b);
         if (!a || !b) continue;

@@ -7,7 +7,9 @@
 #include <ranges>
 #include <string>
 
+#include "animation/events.hpp"
 #include "animation/timing.hpp"
+#include "editor/commands.hpp"
 #include "editor/editor.hpp"
 #include "editor/ui.hpp"
 
@@ -23,7 +25,7 @@ namespace {
 constexpr ImU32 back = IM_COL32(28, 31, 37, 255), row_back = IM_COL32(36, 40, 47, 255), object_back = IM_COL32(44, 49, 58, 255);
 constexpr ImU32 grid = IM_COL32(255, 255, 255, 14), strong_grid = IM_COL32(255, 255, 255, 30), after_film = IM_COL32(0, 0, 0, 90);
 constexpr ImU32 key_color = IM_COL32(222, 224, 230, 255), key_selected = IM_COL32(255, 196, 84, 255), key_outline = IM_COL32(18, 20, 24, 255);
-constexpr ImU32 playhead = IM_COL32(236, 84, 84, 255), snap_line = IM_COL32(255, 196, 84, 200);
+constexpr ImU32 playhead = IM_COL32(236, 84, 84, 255), snap_line = IM_COL32(255, 196, 84, 200), chain_color = IM_COL32(150, 214, 255, 255);
 constexpr ImU32 exists_color = IM_COL32(120, 150, 110, 255), travel_color = IM_COL32(82, 152, 214, 255), march_color = IM_COL32(106, 178, 106, 255),
                 fight_color = IM_COL32(222, 110, 84, 255), effect_color = IM_COL32(150, 120, 214, 255), sound_color = IM_COL32(70, 170, 160, 255);
 
@@ -40,6 +42,8 @@ struct Mark {
     MarkKind kind = MarkKind::key;
     std::vector<std::int32_t*> frames;
     bool until_the_end = false;  // the frame is below 0: it ends together with the film
+    ImU32 color = 0;             // 0: the usual one
+    std::string name{};          // written next to it
 };
 
 // From one frame to another. It can be dragged as a whole, with everything in `frames`.
@@ -61,6 +65,8 @@ struct Row {
 };
 
 using Rows = std::vector<Row>;
+
+ImU32 color_of(const animation::Marker& marker) { return ImGui::ColorConvertFloat4ToU32({marker.color[0], marker.color[1], marker.color[2], 1}); }
 
 Mark key_mark(std::int32_t& frame) { return {MarkKind::key, {&frame}}; }
 
@@ -112,7 +118,10 @@ void add_object(Editor& editor, Rows& rows, Object& object) {
     std::map<std::int32_t, Mark> together;
     for (const Row& child : children) {
         for (const Mark& mark : child.marks) {
-            if (!bar.frames.empty()) bar.frames.push_back(mark.frames.front());
+            const animation::Thing part{object.id, mark.frames.front() == &object.battle.start || mark.frames.front() == &object.battle.end ? animation::Part::fight
+                                                   : mark.frames.front() == &object.path.depart || mark.frames.front() == &object.path.arrive ? animation::Part::travel : animation::Part::whole};
+            const bool own_link = part.part != animation::Part::whole && link_of(editor.scene, part);  // then it does not come along
+            if (!bar.frames.empty() && !own_link) bar.frames.push_back(mark.frames.front());
             Mark& all = together[*mark.frames.front()];
             all.kind = MarkKind::summary;
             all.frames.push_back(mark.frames.front());
@@ -136,7 +145,7 @@ void add_group(Editor& editor, Rows& rows, animation::Group& group) {
         row.bars.push_back({path->path.depart, path->path.arrive, travel_color, {}, false});
     } else {
         add_ends(row, group.depart, group.arrive, march_color, editor.scene.length);
-        if (group.target != 0) row.bars.back().frames.insert(row.bars.back().frames.end(), {&group.fight_start, &group.fight_end});
+        if (group.target != 0 && !link_of(editor.scene, {group.id, animation::Part::fight})) row.bars.back().frames.insert(row.bars.back().frames.end(), {&group.fight_start, &group.fight_end});
         row.bars.back().selects = false;
     }
     const bool open = row.is_open;
@@ -191,6 +200,15 @@ void add_map(Editor& editor, Rows& rows) {
 
 Rows all_rows(Editor& editor) {
     Rows rows;
+    if (!editor.scene.markers.empty()) {
+        Row row{.name = "Markers"};
+        for (animation::Marker& marker : editor.scene.markers) {
+            row.marks.push_back(key_mark(marker.frame));
+            row.marks.back().color = color_of(marker);
+            row.marks.back().name = marker.name;
+        }
+        rows.push_back(std::move(row));
+    }
     add_map(editor, rows);
     for (animation::Sound& sound : editor.scene.sounds) {
         Row row{.name = std::filesystem::path(sound.file).stem().string()};
@@ -220,6 +238,7 @@ void tell_selection(Editor& editor) {
     editor.selected_attacks.clear();
     editor.selected_cuts.clear();
     editor.selected_sounds.clear();
+    editor.selected_markers.clear();
     if (editor.timeline.selected.empty()) return;
     for_each_track(editor, [&](Track& track) { for (Key& key : track.keys) if (is_selected(key.frame)) editor.selected_keys.push_back(&key); });
     for (Object& object : editor.scene.objects) {
@@ -231,6 +250,7 @@ void tell_selection(Editor& editor) {
     for (auto& attack : map.attacks) if (is_selected(attack.start) || is_selected(attack.end)) editor.selected_attacks.push_back(&attack);
     for (auto& cut : editor.scene.cuts) if (is_selected(cut.frame)) editor.selected_cuts.push_back(&cut);
     for (auto& sound : editor.scene.sounds) if (is_selected(sound.start) || is_selected(sound.end)) editor.selected_sounds.push_back(&sound);
+    for (auto& marker : editor.scene.markers) if (is_selected(marker.frame)) editor.selected_markers.push_back(&marker);
 }
 
 // ---------------------------------------------------------------- changes
@@ -245,6 +265,7 @@ void delete_selected(Editor& editor) {
         if (removed > 0 && track.keys.empty()) track.base = value;  // stay as it looks right now
     };
     editor.scene.sounds.remove_if([&](const animation::Sound& sound) { return is_selected(editor.selected_sounds, sound); });
+    editor.scene.markers.remove_if([&](const animation::Marker& marker) { return is_selected(editor.selected_markers, marker); });
     editor.scene.cuts.remove_if([&](const animation::CameraCut& cut) { return is_selected(editor.selected_cuts, cut); });
     editor.scene.map.captures.remove_if(
         [&](const animation::Capture& capture) { return is_selected(editor.selected_captures, capture); });
@@ -261,24 +282,6 @@ void delete_selected(Editor& editor) {
 void select_keys(Editor& editor, const std::vector<Key*>& keys) {
     editor.timeline.selected.clear();
     for (const Key* key : keys) editor.timeline.selected.insert(&key->frame);
-}
-
-// Things that end have to end after they begin.
-void keep_order(Editor& editor) {
-    const auto later = [](std::int32_t start, std::int32_t& end) { if (end >= 0) end = std::max(end, start + 1); };
-    for (Object& object : editor.scene.objects) {
-        later(object.start, object.end);
-        for (Effect& effect : object.effects) later(effect.start, effect.end);
-        later(object.path.depart, object.path.arrive);
-        later(object.battle.start, object.battle.end);
-    }
-    for (animation::Group& group : editor.scene.groups) {
-        later(group.depart, group.arrive);
-        later(group.fight_start, group.fight_end);
-    }
-    for (animation::Attack& attack : editor.scene.map.attacks) later(attack.start, attack.end);
-    for (animation::Sound& sound : editor.scene.sounds) later(sound.start, sound.end);
-    for_each_track(editor, [](Track& track) { track.sort(); });
 }
 
 // Keys that were dropped onto others replace them.
@@ -302,7 +305,7 @@ void move_selected(Editor& editor, int frames) {
     }
     for (std::int32_t* frame : timeline.dragged) frames = std::max(frames, -*frame);
     for (std::int32_t* frame : timeline.dragged) *frame += frames;
-    keep_order(editor);
+    animation::keep_order(editor.scene);
     finish_move(editor);
     timeline.dragged.clear();
 }
@@ -359,7 +362,7 @@ Hit find_hit(const std::vector<const Row*>& rows, const Place& place, ImVec2 mou
 }
 
 void draw_mark(ImDrawList& draw, const Mark& mark, float x, float middle, float letter, bool selected, bool hovered) {
-    const ImU32 color = selected ? key_selected : key_color;
+    const ImU32 color = selected ? key_selected : mark.color != 0 ? mark.color : key_color;
     if (mark.kind == MarkKind::start || mark.kind == MarkKind::end) {
         const float half = letter * 0.5f, wide = letter * (hovered || selected ? 0.24f : 0.15f), from = mark.kind == MarkKind::start ? x : x - wide;
         if (mark.until_the_end && !hovered) return;
@@ -372,7 +375,17 @@ void draw_mark(ImDrawList& draw, const Mark& mark, float x, float middle, float 
     diamond(r, mark.kind == MarkKind::summary && !selected ? IM_COL32(168, 174, 186, 255) : color);
 }
 
-void draw_row(ImDrawList& draw, const Editor& editor, const Row& row, const Place& place, float top, const Hit& hovered) {
+// Two rings: this waits for something else.
+void draw_chain(ImDrawList& draw, float x, float middle, float letter) {
+    const float wide = letter * 0.26f, high = letter * 0.17f;
+    for (const float aside : {0.0f, wide * 1.35f}) {
+        const ImVec2 a(x + aside, middle - high), b(x + aside + 2 * wide, middle + high);
+        draw.AddRect(a, b, key_outline, high, 0, letter * 0.26f);
+        draw.AddRect(a, b, chain_color, high, 0, letter * 0.11f);
+    }
+}
+
+void draw_row(ImDrawList& draw, const Editor& editor, const Row& row, const Place& place, float top, const Hit& hovered, const std::set<const std::int32_t*>& linked) {
     const float middle = top + place.height / 2, half = place.letter * (row.is_child ? 0.36f : 0.42f);
     for (const Bar& bar : row.bars) {
         const float from = std::max(place.x(bar.from), place.left - 10), to = std::min(place.x(bar.to), place.right + 10);
@@ -397,6 +410,9 @@ void draw_row(ImDrawList& draw, const Editor& editor, const Row& row, const Plac
         if (x < place.left - place.letter || x > place.right + place.letter) continue;
         const bool selected = std::ranges::any_of(mark.frames, [&](const std::int32_t* frame) { return editor.timeline.selected.contains(frame); });
         draw_mark(draw, mark, x, middle, place.letter, selected, hovered.mark == &mark);
+        const bool wide = !mark.name.empty();
+        if (wide) draw.AddText({x + place.letter * 0.7f, middle - place.letter / 2}, selected ? key_selected : mark.color, mark.name.c_str());
+        if (linked.contains(mark.frames.front())) draw_chain(draw, x + place.letter * (wide ? 1.1f : 0.65f) + (wide ? ImGui::CalcTextSize(mark.name.c_str()).x : 0), middle, place.letter);
     }
 }
 
@@ -458,19 +474,36 @@ void put_back(Timeline& timeline) {
     for (const auto& [frame, value] : timeline.before) *frame = value;
 }
 
+// Which things these frames belong to.
+std::set<animation::Thing> things_of(Editor& editor, const std::set<const std::int32_t*>& frames) {
+    std::set<animation::Thing> things;
+    for (const animation::FrameOf& one : animation::all_frames(editor.scene)) if (frames.contains(one.frame)) things.insert(one.thing);
+    return things;
+}
+
 // While something is dragged. Everything is counted from where it was at the beginning, so nothing adds up.
 void move_dragged(Editor& editor, const Rows& rows, const Place& place) {
     Timeline& timeline = editor.timeline;
     put_back(timeline);
+    editor.scene.links = editor.settled.links;
     const std::set<const std::int32_t*> dragged(timeline.dragged.begin(), timeline.dragged.end());
     const auto where = [&](std::int32_t frame) { return frame < 0 ? place.length : frame; };  // an end below 0 is the end of the film
     std::vector<std::int32_t> moving, targets{0, place.length, editor.whole_frame()};
     for (const std::int32_t* frame : timeline.dragged) moving.push_back(where(*frame));
+    // Not to what comes along: that is always as far away as it is now.
+    const std::set<animation::Thing> things = things_of(editor, dragged), followers = animation::followers_of(editor.scene, things);
+    std::set<const std::int32_t*> coming;
+    std::set<int> ids;
+    for (const animation::FrameOf& one : animation::all_frames(editor.scene)) if (followers.contains(one.thing) || followers.contains({one.thing.id})) coming.insert(one.frame);
+    for (const animation::Thing& thing : things) ids.insert(thing.id);
+    for (const animation::Thing& thing : followers) ids.insert(thing.id);
     for (const Row& row : rows) {
         for (const Mark& mark : row.marks) {
-            if (row.shown && mark.kind != MarkKind::summary && !dragged.contains(mark.frames.front())) targets.push_back(where(*mark.frames.front()));
+            const std::int32_t* frame = mark.frames.front();
+            if (row.shown && mark.kind != MarkKind::summary && !dragged.contains(frame) && !coming.contains(frame)) targets.push_back(where(*frame));
         }
     }
+    for (const animation::Event& event : animation::events_of(editor.scene)) if (!ids.contains(event.id)) targets.push_back(static_cast<std::int32_t>(std::lround(event.frame)));
     const double moved = place.frame_at(ImGui::GetIO().MousePos.x) - timeline.pressed_frame;
     const double reach = ImGui::GetIO().KeyAlt ? 0 : place.letter * snap_reach / place.view.scale;
     animation::Snapped snapped = animation::snap(moved, moving, targets, reach);
@@ -482,7 +515,8 @@ void move_dragged(Editor& editor, const Rows& rows, const Place& place) {
         const std::int32_t now = where(*frame) + snapped.moved;
         *frame = until_the_end && now >= place.length ? -1 : now;
     }
-    keep_order(editor);
+    animation::keep_order(editor.scene);
+    animation::settle_links(editor.scene, editor.settled);
 }
 
 void show_context_menu(Editor& editor) {
@@ -501,6 +535,23 @@ void show_context_menu(Editor& editor) {
         }
         ImGui::EndMenu();
     }
+    // Everything that is selected, from the first to the last.
+    const std::set<animation::Thing> chosen = things_of(editor, editor.timeline.selected);
+    std::vector<animation::Thing> things(chosen.begin(), chosen.end());
+    std::ranges::stable_sort(things, {}, [&](const animation::Thing& thing) { return span_of(editor.scene, thing)->start; });
+    if (things.size() > 1) {
+        if (ImGui::MenuItem("Link them to the first one")) {
+            int linked = 0;
+            for (const animation::Thing& thing : things | std::views::drop(1)) linked += link(editor.scene, thing, {things.front()});
+            editor.message = linked > 0 ? "Linked: when " + moment_name(editor, {things.front()}) + " moves, they go along" : "Not linked: the first one already waits for the others";
+        }
+    } else if (ImGui::BeginMenu("Link to", !things.empty())) {
+        show_link_choice(editor, things.front());
+        ImGui::EndMenu();
+    }
+    const bool is_linked = std::ranges::any_of(things, [&](const animation::Thing& thing) { return link_of(editor.scene, thing) != nullptr; });
+    if (ImGui::MenuItem("Let go of the link", nullptr, false, is_linked)) for (const animation::Thing& thing : things) unlink(editor.scene, thing);
+    ImGui::Separator();
     if (ImGui::MenuItem("Go to this frame", "Double-click", false, !editor.timeline.selected.empty())) editor.go_to(std::max(0, **editor.timeline.selected.begin()));
     ImGui::EndPopup();
 }
@@ -550,6 +601,7 @@ void show_rows(Editor& editor, float names, float left, float right) {
         if (row.shown) shown.push_back(&row);
         for (const Mark& mark : row.marks) exist.insert(mark.frames.begin(), mark.frames.end());
     }
+    for (const animation::FrameOf& one : animation::all_frames(editor.scene)) exist.insert(one.frame);
     std::erase_if(timeline.selected, [&](const std::int32_t* frame) { return !exist.contains(frame); });
     if (std::ranges::any_of(timeline.dragged, [&](const std::int32_t* frame) { return !exist.contains(frame); }) ||
         std::ranges::any_of(timeline.before, [&](const auto& one) { return !exist.contains(one.first); })) {  // it was removed meanwhile
@@ -587,6 +639,7 @@ void show_rows(Editor& editor, float names, float left, float right) {
         timeline.drag = timeline.dragged.empty() ? TimelineDrag::box : TimelineDrag::frames;
         timeline.before.clear();
         for (const Row& row : rows) for (const Mark& mark : row.marks) for (std::int32_t* frame : mark.frames) timeline.before[frame] = *frame;
+        for (const animation::FrameOf& one : animation::all_frames(editor.scene)) timeline.before[one.frame] = *one.frame;
         if (timeline.drag == TimelineDrag::frames) editor.playing = false;
     }
     const bool moving = timeline.drag == TimelineDrag::frames;
@@ -625,10 +678,16 @@ void show_rows(Editor& editor, float names, float left, float right) {
     if (place.x(place.length) < right + em) draw.AddRectFilled({place.x(place.length), ImGui::GetWindowPos().y}, {right + em, low}, after_film);
     // Bars were made before the drag moved their ends.
     const Rows moved_rows = moving ? all_rows(editor) : Rows{};
+    std::set<const std::int32_t*> linked;
+    for (const animation::Link& link : editor.scene.links) linked.insert(animation::start_of(editor.scene, {link.id, link.part}));
+    for (const animation::Marker& marker : editor.scene.markers) {
+        const float x = place.x(marker.frame);
+        draw.AddLine({x, ImGui::GetWindowPos().y}, {x, low}, (color_of(marker) & 0x00FFFFFFu) | 0x60000000u, 1.0f);
+    }
     std::size_t number = 0;
     for (const Row& row : moving ? moved_rows : rows) {
         if (!row.shown) continue;
-        draw_row(draw, editor, row, place, place.top + place.height * static_cast<float>(number++), hit);
+        draw_row(draw, editor, row, place, place.top + place.height * static_cast<float>(number++), hit, linked);
     }
     if (moving && timeline.snapped_to) draw.AddLine({place.x(*timeline.snapped_to), ImGui::GetWindowPos().y}, {place.x(*timeline.snapped_to), low}, snap_line, 1.5f);
     draw.AddLine({place.x(editor.frame), ImGui::GetWindowPos().y}, {place.x(editor.frame), low}, playhead, std::max(1.5f, em * 0.1f));
@@ -648,8 +707,10 @@ void show_rows(Editor& editor, float names, float left, float right) {
         else ImGui::SetTooltip("Until the film ends");
     } else if (hit.mark) {
         ImGui::SetMouseCursor(hit.mark->kind == MarkKind::key || hit.mark->kind == MarkKind::summary ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_ResizeEW);
+        std::string more = hit.mark->kind == MarkKind::summary && hit.mark->frames.size() > 1 ? "\nMoves all keys on this frame" : "";
+        for (const animation::Link& link : editor.scene.links) if (animation::start_of(editor.scene, {link.id, link.part}) == hit.mark->frames.front()) more += "\n" + link_text(editor, link);
         ImGui::SetTooltip("%s%s", hit.mark->until_the_end ? "Until the film ends" : time_text(editor, *hit.mark->frames.front()).c_str(),
-                          hit.mark->kind == MarkKind::summary && hit.mark->frames.size() > 1 ? "\nMoves all keys on this frame" : "");
+                          more.c_str());
     } else if (hit.bar) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
@@ -659,6 +720,7 @@ void show_rows(Editor& editor, float names, float left, float right) {
     } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && (moving || timeline.drag == TimelineDrag::box || timeline.drag == TimelineDrag::pressed)) {
         if (moving) {
             finish_move(editor);
+            editor.settled = editor.scene;
         } else if (timeline.drag == TimelineDrag::pressed) {  // only a click
             const std::set<const std::int32_t*> selected = timeline.selected;
             if (timeline.select_after != 0) editor.select(timeline.select_after);  // this forgets what is selected
@@ -686,9 +748,18 @@ void show_ruler(Editor& editor, float left, float right) {
     const ImVec2 corner = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos({left - em * 0.5f, corner.y});
     ImGui::InvisibleButton("ruler", {std::max(1.0f, right - left + em), height});
+    const bool active = ImGui::IsItemActive(), activated = ImGui::IsItemActivated(), hovered = ImGui::IsItemHovered();
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        editor.go_to(timeline.view.frame_at(ImGui::GetIO().MousePos.x - left));
+        ImGui::OpenPopup("ruler menu");
+    }
+    if (ImGui::BeginPopup("ruler menu")) {
+        for (const char* id : {"marker", "time"}) command_item(editor, id);
+        ImGui::EndPopup();
+    }
     const auto x_of = [&](double frame) { return left + static_cast<float>(timeline.view.x_of(frame)); };
-    if (ImGui::IsItemActivated()) timeline.drag = TimelineDrag::playhead;
-    if (ImGui::IsItemActive()) {
+    if (activated) timeline.drag = TimelineDrag::playhead;
+    if (active) {
         double frame = timeline.view.frame_at(ImGui::GetIO().MousePos.x - left);
         if (ImGui::GetIO().KeyShift) {  // to the closest key
             const double reach = em / timeline.view.scale;
@@ -698,7 +769,7 @@ void show_ruler(Editor& editor, float left, float right) {
     } else if (timeline.drag == TimelineDrag::playhead) {
         timeline.drag = TimelineDrag::none;
     }
-    if (ImGui::IsItemHovered() && !ImGui::IsItemActive()) ImGui::SetTooltip("%s", time_text(editor, std::clamp(timeline.view.frame_at(ImGui::GetIO().MousePos.x - left), 0.0, static_cast<double>(editor.scene.length))).c_str());
+    if (hovered && !active) ImGui::SetTooltip("%s", time_text(editor, std::clamp(timeline.view.frame_at(ImGui::GetIO().MousePos.x - left), 0.0, static_cast<double>(editor.scene.length))).c_str());
 
     ImDrawList& draw = *ImGui::GetWindowDrawList();
     const float bottom = corner.y + height;
@@ -719,6 +790,11 @@ void show_ruler(Editor& editor, float left, float right) {
         const float after = x_of(frame) + em * 0.55f + ImGui::CalcTextSize(text).x;
         std::snprintf(text, sizeof text, "%ds", frame / second);
         draw.AddText({after, corner.y + em * 0.1f}, ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.8f), text);
+    }
+    for (const animation::Marker& marker : editor.scene.markers) {  // a small flag
+        const float at = x_of(marker.frame);
+        draw.AddLine({at, corner.y}, {at, bottom}, color_of(marker), 1.5f);
+        draw.AddTriangleFilled({at, corner.y}, {at + em * 0.6f, corner.y + em * 0.3f}, {at, corner.y + em * 0.6f}, color_of(marker));
     }
     const float x = x_of(editor.frame), r = em * 0.42f;
     draw.AddRectFilled({x - r, bottom - em * 1.0f}, {x + r, bottom - r}, playhead, 3);
@@ -808,6 +884,7 @@ void show_buttons(Editor& editor) {
     ui::help("Drag a key, a bar, or an end of a bar. They jump to other keys and to the red line; hold Alt to stop that.\n"
              "Draw a box to select many keys. Shift or Ctrl selects more. Escape puts back what you are dragging.\n"
              "Double-click a row to add a key. Ctrl+C and Ctrl+V copy keys to the red line.\n"
+             "M sets a marker. Right-click two selected things to link them: then they move together.\n"
              "Ctrl+scroll zooms, Shift+scroll or the middle button moves. All keys are in Help (F1).");
 }
 
@@ -836,7 +913,8 @@ bool cancel_timeline_drag(Editor& editor) {
     Timeline& timeline = editor.timeline;
     if (timeline.drag != TimelineDrag::frames) return false;
     put_back(timeline);
-    keep_order(editor);
+    editor.scene.links = editor.settled.links;
+    animation::keep_order(editor.scene);
     timeline.drag = TimelineDrag::none;
     timeline.dragged.clear();
     timeline.before.clear();

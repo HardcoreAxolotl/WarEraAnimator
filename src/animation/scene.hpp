@@ -221,6 +221,7 @@ struct Capture {
     std::int32_t length = 36;  // frames until the new color has filled the region
     std::string region;
     std::string owner;  // a country id, or empty for no country
+    int id = 0;         // see links.hpp
 
     bool operator==(const Capture&) const = default;
 };
@@ -240,6 +241,7 @@ struct RelationChange {
     std::string a, b;  // country ids. a is the one who did it
     Relation relation = Relation::war;
     bool announce = true;  // tell it in the film. Not if it is so from the very start
+    int id = 0;
 
     bool operator==(const RelationChange&) const = default;
 };
@@ -250,6 +252,7 @@ struct Attack {
     std::int32_t end = -1;  // below 0: until the region is taken, or the film ends
     std::string from, region;  // region ids. "from" may be empty
     std::string attacker;      // a country id
+    int id = 0;
 
     bool operator==(const Attack&) const = default;
 };
@@ -384,6 +387,7 @@ struct CameraCut {
     int camera = 0;        // the id of a camera object
     std::int32_t fly = 0;  // frames that it takes to get there. 0: a hard cut
     Ease ease{.kind = EaseKind::ease_in_out};
+    int id = 0;
 
     bool operator==(const CameraCut&) const = default;
 };
@@ -407,7 +411,33 @@ struct Sound {
     float volume = 1.0f;
     float skip = 0;                     // seconds at the beginning of the file that are left out
     float fade_in = 0, fade_out = 0;    // seconds
+    int id = 0;
     bool operator==(const Sound&) const = default;
+};
+
+// ---------------------------------------------------------------- time
+// A name for a moment of the film. Only the editor shows it.
+struct Marker {
+    std::int32_t frame = 0;
+    std::string name = "Marker";
+    Value color{0.95f, 0.72f, 0.25f, 1.0f};
+    int id = 0;
+    bool operator==(const Marker&) const = default;
+};
+
+// Most things have only one time. A group also has its fight, a battle card too, and a path has its travel.
+enum class Part { whole, fight, travel, count };
+inline constexpr std::array<const char*, static_cast<std::size_t>(Part::count)> part_names{"Whole", "Fight", "Travel"};
+
+// "This starts `offset` frames after that." See links.hpp.
+struct Link {
+    int id = 0;  // what is linked
+    Part part = Part::whole;
+    int to = 0;  // and to what. 0: the film itself
+    Part to_part = Part::whole;
+    bool to_end = false;
+    std::int32_t offset = 0;
+    bool operator==(const Link&) const = default;
 };
 
 struct Scene {
@@ -421,6 +451,8 @@ struct Scene {
     LookThrough look_through;
     float shake = 1.0f;           // how much the camera shakes when something explodes. 0: not at all
     std::list<Sound> sounds;      // a list for the same reason as Track::keys
+    std::list<Marker> markers;    // the same
+    std::vector<Link> links;
     std::list<Group> groups;      // behind the objects. A list for the same reason as Track::keys
     std::deque<Object> objects;  // from back to front. A deque, so that adding one never moves the others in memory
     int next_id = 1;

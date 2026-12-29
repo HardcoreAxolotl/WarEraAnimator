@@ -8,6 +8,7 @@
 #include <string>
 
 #include "animation/march.hpp"
+#include "animation/links.hpp"
 #include "animation/project.hpp"
 
 using namespace animation;
@@ -164,6 +165,7 @@ static void old_projects_keep_their_look() {
     Object& object = scene.add(Shape::rectangle, "Box");
     object.track(Property::position).base = {1920, 1080};  // was in pixels
     const auto file = std::filesystem::temp_directory_path() / "war_era_animator_old.json";
+    give_ids(scene);  // or loading would do it
     save_project(scene, file);
     std::string text;
     {
@@ -319,6 +321,7 @@ static void everything_is_saved() {
     scene.cuts.push_back({.frame = 40, .camera = camera, .fly = 6});
     scene.map.things = 0.7f;
     const auto file = std::filesystem::temp_directory_path() / "war_era_animator_paths.json";
+    give_ids(scene);  // or loading would do it
     save_project(scene, file);
     CHECK(load_project(file) == scene);
     std::filesystem::remove(file);

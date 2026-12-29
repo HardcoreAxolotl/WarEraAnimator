@@ -23,6 +23,7 @@
 #include <string_view>
 #include <vector>
 
+#include "animation/random.hpp"
 #include "include/core/SkBlendMode.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
@@ -79,10 +80,7 @@ inline float ramp(float x, float from, float to) { return std::clamp((x - from) 
 inline float ease_out(float x) { return 1.0f - (1.0f - x) * (1.0f - x) * (1.0f - x); }
 
 // Looks random, but the same number always gives the same answer, from 0 to 1.
-inline float random_at(double number) {
-    const double s = std::sin(number * 127.1 + 311.7) * 43758.5453;
-    return static_cast<float>(s - std::floor(s));
-}
+using animation::random_at;
 
 inline SkPaint fill(const SkColor4f& color) {
     SkPaint paint;

@@ -11,6 +11,7 @@ namespace animation {
 struct Clipboard {
     std::vector<Object> objects;
     std::vector<Group> groups;
+    std::vector<Link> links;  // of these things
     bool empty() const { return objects.empty() && groups.empty(); }
 };
 

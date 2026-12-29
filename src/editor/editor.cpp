@@ -32,6 +32,7 @@ void Editor::forget_selection() {
     selected_attacks.clear();
     selected_cuts.clear();
     selected_sounds.clear();
+    selected_markers.clear();
     timeline.selected.clear();
     timeline.dragged.clear();
     timeline.before.clear();
@@ -40,12 +41,16 @@ void Editor::forget_selection() {
 
 void undo(Editor& editor) {
     if (cancel_timeline_drag(editor)) return;  // that is the change that the user sees
-    if (editor.history.undo(editor.scene)) editor.forget_selection();
+    if (!editor.history.undo(editor.scene)) return;
+    editor.settled = editor.scene;
+    editor.forget_selection();
 }
 
 void redo(Editor& editor) {
     if (cancel_timeline_drag(editor)) return;
-    if (editor.history.redo(editor.scene)) editor.forget_selection();
+    if (!editor.history.redo(editor.scene)) return;
+    editor.settled = editor.scene;
+    editor.forget_selection();
 }
 
 void show_tab(const char* name) {

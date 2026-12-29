@@ -7,6 +7,7 @@
 #include <set>
 
 #include "animation/march.hpp"
+#include "animation/links.hpp"
 #include "animation/project.hpp"
 #include "editor/map_choice.hpp"
 
@@ -316,6 +317,7 @@ static void groups_are_saved() {
     scene.map.attacks.push_back({.start = 5, .end = 60, .from = "r1", .region = "r2", .attacker = "a"});
     scene.map.looks["a"] = {.name = "Atlantis", .own_color = true, .color = {0.1f, 0.2f, 0.3f}, .glow = true};
     const auto file = std::filesystem::temp_directory_path() / "war_era_animator_groups.json";
+    give_ids(scene);  // or loading would do it
     save_project(scene, file);
     const Scene loaded = load_project(file);
     CHECK(loaded == scene);

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "animation/march.hpp"
+#include "animation/links.hpp"
 #include "animation/project.hpp"
 #include "animation/rules.hpp"
 
@@ -241,12 +242,13 @@ static void old_films_are_recognised() {
     group.allow_anywhere = true;
     scene.add(Shape::unit, "Tank").allow_anywhere = true;
     const auto file = std::filesystem::temp_directory_path() / "war_era_animator_rules.json";
+    give_ids(scene);  // or loading would do it
     save_project(scene, file);
     bool before_rules = true;
     CHECK(load_project(file, &before_rules) == scene && !before_rules);
     std::ifstream in(file);
     std::string text(std::istreambuf_iterator<char>(in), {});
-    const auto at = text.find("\"version\": 7");
+    const auto at = text.find("\"version\": 8");
     CHECK(at != std::string::npos);
     if (at != std::string::npos) text.replace(at, 12, "\"version\": 6");
     std::ofstream(file) << text;

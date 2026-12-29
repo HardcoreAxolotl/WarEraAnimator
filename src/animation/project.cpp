@@ -9,12 +9,14 @@
 #include <utility>
 #include <vector>
 
+#include "animation/links.hpp"
+
 namespace animation {
 namespace {
 
 using json = nlohmann::ordered_json;  // keeps the version first and the file readable
 
-constexpr int current_version = 7;  // raise it when the format changes, and keep reading the old ones
+constexpr int current_version = 8;  // raise it when the format changes, and keep reading the old ones
 
 // Kinds are saved by name, so their order in the code can change.
 template <class Enum, class Names>
@@ -400,14 +402,16 @@ json write(const MapLayer& map) {
                                     {"a", change.a},
                                     {"b", change.b},
                                     {"relation", name_of(change.relation, relation_names)},
-                                    {"announce", change.announce}});
+                                    {"announce", change.announce},
+                                    {"id", change.id}});
     }
     for (const Attack& attack : map.attacks) {
         out["attacks"].push_back({{"start", attack.start},
                                   {"end", attack.end},
                                   {"from", attack.from},
                                   {"region", attack.region},
-                                  {"attacker", attack.attacker}});
+                                  {"attacker", attack.attacker},
+                                  {"id", attack.id}});
     }
     for (const auto& [country, look] : map.looks) {
         out["looks"][country] = {{"name", look.name}, {"own_color", look.own_color}, {"color", look.color}, {"glow", look.glow}};
@@ -416,7 +420,8 @@ json write(const MapLayer& map) {
         out["captures"].push_back({{"frame", capture.frame},
                                    {"length", capture.length},
                                    {"region", capture.region},
-                                   {"owner", capture.owner}});
+                                   {"owner", capture.owner},
+                                   {"id", capture.id}});
     }
     return out;
 }
@@ -440,7 +445,8 @@ MapLayer read_map(const json& in) {
         map.captures.push_back(Capture{.frame = capture.at("frame").get<std::int32_t>(),
                                        .length = capture.at("length").get<std::int32_t>(),
                                        .region = capture.at("region").get<std::string>(),
-                                       .owner = capture.at("owner").get<std::string>()});
+                                       .owner = capture.at("owner").get<std::string>(),
+                                       .id = capture.value("id", 0)});
     }
     // new in version 3
     for (const json& change : in.value("relations", json::array())) {
@@ -448,14 +454,16 @@ MapLayer read_map(const json& in) {
                                  .a = change.at("a").get<std::string>(),
                                  .b = change.at("b").get<std::string>(),
                                  .relation = find_name<Relation>(change.at("relation"), relation_names),
-                                 .announce = change.at("announce").get<bool>()});
+                                 .announce = change.at("announce").get<bool>(),
+                                 .id = change.value("id", 0)});
     }
     for (const json& attack : in.value("attacks", json::array())) {
         map.attacks.push_back({.start = attack.at("start").get<std::int32_t>(),
                                .end = attack.at("end").get<std::int32_t>(),
                                .from = attack.at("from").get<std::string>(),
                                .region = attack.at("region").get<std::string>(),
-                               .attacker = attack.at("attacker").get<std::string>()});
+                               .attacker = attack.at("attacker").get<std::string>(),
+                               .id = attack.value("id", 0)});
     }
     if (in.contains("night")) {  // new in version 5
         const json& night = in["night"];
@@ -485,7 +493,7 @@ void save_project(const Scene& scene, const std::filesystem::path& file) {
     out["map"] = write(scene.map);
     out["cameras"] = json::array();
     for (const CameraCut& cut : scene.cuts) {
-        out["cameras"].push_back({{"frame", cut.frame}, {"camera", cut.camera}, {"fly", cut.fly}, {"ease", write(cut.ease)}});
+        out["cameras"].push_back({{"frame", cut.frame}, {"camera", cut.camera}, {"fly", cut.fly}, {"ease", write(cut.ease)}, {"id", cut.id}});
     }
     out["sounds"] = json::array();
     for (const Sound& sound : scene.sounds) {
@@ -496,7 +504,19 @@ void save_project(const Scene& scene, const std::filesystem::path& file) {
                                  {"volume", sound.volume},
                                  {"skip", sound.skip},
                                  {"fade_in", sound.fade_in},
-                                 {"fade_out", sound.fade_out}});
+                                 {"fade_out", sound.fade_out},
+                                 {"id", sound.id}});
+    }
+    out["markers"] = json::array();
+    for (const Marker& marker : scene.markers) out["markers"].push_back({{"frame", marker.frame}, {"name", marker.name}, {"color", marker.color}, {"id", marker.id}});
+    out["links"] = json::array();
+    for (const Link& link : scene.links) {
+        out["links"].push_back({{"id", link.id},
+                                {"part", name_of(link.part, part_names)},
+                                {"to", link.to},
+                                {"to_part", name_of(link.to_part, part_names)},
+                                {"to_end", link.to_end},
+                                {"offset", link.offset}});
     }
     out["groups"] = json::array();
     for (const Group& group : scene.groups) out["groups"].push_back(write(group));
@@ -540,7 +560,8 @@ Scene load_project(const std::filesystem::path& file, bool* before_rules) {
                                 .volume = sound.at("volume").get<float>(),
                                 .skip = sound.at("skip").get<float>(),
                                 .fade_in = sound.at("fade_in").get<float>(),
-                                .fade_out = sound.at("fade_out").get<float>()});
+                                .fade_out = sound.at("fade_out").get<float>(),
+                                .id = sound.value("id", 0)});
     }
 
     if (in.contains("map")) scene.map = read_map(in["map"]);  // new in version 2
@@ -571,7 +592,7 @@ Scene load_project(const std::filesystem::path& file, bool* before_rules) {
         if (scene.can_follow(scene.objects[i].id, paths[i])) scene.objects[i].follows = paths[i];
     }
     for (const json& cut : in.value("cameras", json::array())) {  // new in version 4
-        const CameraCut read{cut.at("frame").get<std::int32_t>(), cut.at("camera").get<int>(), cut.at("fly").get<std::int32_t>(), read_ease(cut.at("ease"))};
+        const CameraCut read{cut.at("frame").get<std::int32_t>(), cut.at("camera").get<int>(), cut.at("fly").get<std::int32_t>(), read_ease(cut.at("ease")), cut.value("id", 0)};
         if (const Object* camera = scene.find(read.camera); camera && camera->shape == Shape::camera) scene.cuts.push_back(read);
     }
     // Before that, the map had the only camera.
@@ -586,6 +607,27 @@ Scene load_project(const std::filesystem::path& file, bool* before_rules) {
         }
         for (Object* object : on_screen) scale_object(*object, 1.0f / scene.ui_scale());
     }
+    // New in version 8: markers, links, and an id for everything that has a time.
+    for (const json& marker : in.value("markers", json::array())) {
+        scene.markers.push_back({marker.at("frame").get<std::int32_t>(), marker.at("name").get<std::string>(), marker.at("color").get<Value>(), marker.at("id").get<int>()});
+    }
+    for (const json& link : in.value("links", json::array())) {
+        scene.links.push_back({link.at("id").get<int>(), find_name<Part>(link.at("part"), part_names), link.at("to").get<int>(),
+                               find_name<Part>(link.at("to_part"), part_names), link.at("to_end").get<bool>(), link.at("offset").get<std::int32_t>()});
+    }
+    const auto check_ids = [&](auto& things) {
+        for (auto& thing : things) {
+            if (thing.id <= 0 || !ids.insert(thing.id).second) thing.id = 0;  // it gets a new one
+            scene.next_id = std::max(scene.next_id, thing.id + 1);
+        }
+    };
+    check_ids(scene.map.captures);
+    check_ids(scene.map.relations);
+    check_ids(scene.map.attacks);
+    check_ids(scene.sounds);
+    check_ids(scene.cuts);
+    check_ids(scene.markers);
+    settle_links(scene, scene);
     return scene;
 }
 

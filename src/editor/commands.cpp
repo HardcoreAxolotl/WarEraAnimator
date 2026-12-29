@@ -100,6 +100,8 @@ static constexpr Command commands[]{
     {"film_end", "To the end", time_part, ImGuiKey_End, [](Editor& e) { e.go_to(e.scene.length); }},
     {"starts_here", "Appears at the playhead", time_part, ImGuiKey_LeftBracket, [](Editor& e) { set_times(e, true); }, has_things},
     {"ends_here", "Disappears at the playhead", time_part, ImGuiKey_RightBracket, [](Editor& e) { set_times(e, false); }, has_things},
+    {"marker", "Set a marker", time_part, ImGuiKey_M, add_marker},
+    {"time", "Insert time, or take some away...", time_part, 0, ask_time},
 
     {"add_text", "Text", add, ImGuiKey_T, add_at_mouse<add_text>},
     {"add_unit", "Unit", add, ImGuiKey_U, add_at_mouse<add_last_unit>},

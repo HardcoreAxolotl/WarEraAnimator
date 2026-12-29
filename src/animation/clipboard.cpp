@@ -8,6 +8,7 @@ Clipboard copy_things(const Scene& scene, const std::set<int>& ids) {
     Clipboard copied;
     for (const Object& object : scene.objects) if (ids.contains(object.id)) copied.objects.push_back(object);
     for (const Group& group : scene.groups) if (ids.contains(group.id)) copied.groups.push_back(group);
+    for (const Link& link : scene.links) if (ids.contains(link.id)) copied.links.push_back(link);
     return copied;
 }
 
@@ -36,6 +37,12 @@ std::vector<int> paste_things(Scene& scene, const Clipboard& clipboard, const ch
         group.name += more;
         pasted.push_back(group.id);
         scene.groups.push_back(std::move(group));
+    }
+    for (Link link : clipboard.links) {  // links to something that is gone are removed by settle_links()
+        const auto target = new_ids.find(link.to);
+        link.id = new_ids.at(link.id);
+        if (target != new_ids.end()) link.to = target->second;
+        scene.links.push_back(link);
     }
     return pasted;
 }

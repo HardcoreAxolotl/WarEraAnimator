@@ -118,17 +118,29 @@ Read this file at the start of a version, not the old conversations. Tick a box 
 
 **Goal:** move one thing, and everything that belongs to it moves too.
 
-- [ ] `animation/events.hpp`: `events_of(scene)` gives everything that happens, with its frame, place, countries and what made it:
+- [x] `animation/events.hpp`: `events_of(scene)` gives everything that happens, with its frame, place, countries and what made it:
   wars, attacks, captures, shots, losses, arrivals, explosions, starts and ends of objects, markers. Never saved, always worked out.
-- [ ] `Marker{name, frame, color}` in the scene. M sets one at the playhead. They are shown above the timeline.
-- [ ] `Link`: "starts 0.5 s after [the end of that]". `settle_links(scene)` writes the frames after every change, so drawing
+- [x] `Marker{name, frame, color}` in the scene. M sets one at the playhead. They are shown above the timeline.
+- [x] `Link`: "starts 0.5 s after [the end of that]". `settle_links(scene)` writes the frames after every change, so drawing
   does not know about links. Circles are refused with a message.
-- [ ] Linked things show a small chain in the timeline. Dragging one changes its distance.
-- [ ] Snapping to markers, events and other ends. "Insert time here" and "Take time away" for the whole film.
-- [ ] Notices (`announcements.cpp`) and shaking (`shake.cpp`) read `events_of`, so all times come from one place.
+- [x] Linked things show a small chain in the timeline. Dragging one changes its distance.
+- [x] Snapping to markers, events and other ends. "Insert time here" and "Take time away" for the whole film.
+- [x] Notices (`announcements.cpp`) and shaking (`shake.cpp`) read `events_of`, so all times come from one place.
 
 **Tests:** chains of links, circles, removing what was linked to, inserting time, events of the default film.
 **Done when:** moving the war declaration of the default film moves the attack, its card and its sound.
+
+**Notes (what is different, and what later versions can use):**
+- Everything with a time has an id now, from the same `next_id`: captures, relations, attacks, sounds, camera keys and markers too.
+  `give_ids(scene)` gives them. Code that makes such a thing does not have to: `settle_links` does it before the next picture.
+- `animation/links.hpp`: a `Thing` is an id and a part (the whole, its fight, its travel). A `Link` says how many frames after another
+  one it starts. Moving a linked thing yourself only changes its distance. 1.4 can link what one attack makes with `link()`.
+- `settle_links(scene, before)` compares with `Editor::settled`. Code that moves everything itself (inserting time, undo, opening)
+  sets `settled = scene` after it.
+- `all_frames(scene)` lists every frame in a film. New things with a time belong in there, in `span_of` and in `start_of`.
+- `events_of(scene, only(...), can_fire)`: no places are in it, only the region or the id. Shots need `can_fire`. 1.8 can hang sounds on it.
+- Things that are in the timeline but not in the Inspector (captures, wars, attacks, sounds, markers) show their link in the Easing window.
+- Projects are version 8.
 
 ---
 
