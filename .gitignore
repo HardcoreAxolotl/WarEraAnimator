@@ -13,3 +13,7 @@ refrences/
 
 # Its own git repository: https://github.com/majimawrks/warera-api-docs.git
 warera-api-docs/
+
+# Notes and settings that belong to one person and not to the project
+.claude/
+*.zip
