@@ -4,10 +4,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <map>
 #include <string>
+
+#include "animation/battle.hpp"
 
 namespace ui {
 
@@ -187,6 +190,50 @@ void help(const char* text) {
 }
 
 bool wide_button(const char* label) { return ImGui::Button(label, {-FLT_MIN, 0}); }
+
+bool big_number(const char* label, double& number) {
+    static ImGuiID typing = 0;  // the one with a text box now
+    static char text[48];
+    static bool starts = false;
+    const ImGuiID id = ImGui::GetID(label);
+    const float width = ImGui::CalcItemWidth();
+    if (typing == id) {
+        ImGui::SetNextItemWidth(width);
+        if (starts) ImGui::SetKeyboardFocusHere();
+        ImGui::PushID("typing");
+        ImGui::InputText(label, text, sizeof text, ImGuiInputTextFlags_AutoSelectAll);
+        ImGui::PopID();
+        const bool done = !starts && !ImGui::IsItemActive();
+        const bool changed = ImGui::IsItemDeactivatedAfterEdit();
+        starts = false;
+        if (done) typing = 0;
+        const auto read = changed ? animation::read_number(text) : std::nullopt;
+        if (!read || *read == number) return false;
+        number = *read;
+        return true;
+    }
+    ImGui::SetNextItemWidth(width);
+    const std::string shown = animation::exact_number(number);  // a format without a % is shown as it is
+    constexpr double least = 0, most = 1e60;
+    double dragged = number;
+    const bool moved = ImGui::DragScalar(label, ImGuiDataType_Double, &dragged, static_cast<float>(std::min(1e36, std::max(number * 0.005, 100.0))), &least, &most, shown.c_str(), ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
+    if (ImGui::IsItemHovered() && (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || (ImGui::GetIO().KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left)))) {
+        typing = id;
+        starts = true;
+        std::snprintf(text, sizeof text, "%s", shown.c_str());
+        ImGui::ClearActiveID();
+        return false;
+    }
+    ImGui::SetItemTooltip("Drag it, or double-click to type, for example 4.125M or 3T");
+    if (!moved) return false;
+    // Four digits are enough: nobody wants 4.127319M.
+    if (dragged > 0) {
+        const double step = std::pow(10.0, std::floor(std::log10(dragged)) - 3);
+        dragged = std::round(dragged / step) * step;
+    }
+    number = std::round(dragged);
+    return true;
+}
 
 bool main_button(const char* label, ImVec2 size) {
     ImGui::PushStyleColor(ImGuiCol_Button, accent);

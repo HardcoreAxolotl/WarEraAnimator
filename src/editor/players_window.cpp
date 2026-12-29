@@ -108,8 +108,8 @@ void show_unit(Editor& editor, const json& unit) {
     }
     const auto number = [&](const char* path) { return unit.value(json::json_pointer(path), 0.0); };
     ImGui::Text("Members: %d", static_cast<int>(unit.value("members", json::array()).size()));
-    ImGui::Text("Damage this week: %.0f (place %.0f)", number("/rankings/muWeeklyDamages/value"), number("/rankings/muWeeklyDamages/rank"));
-    ImGui::Text("Damage in total: %.0f (place %.0f)", number("/rankings/muDamages/value"), number("/rankings/muDamages/rank"));
+    ImGui::Text("Damage this week: %s (place %.0f)", animation::exact_number(number("/rankings/muWeeklyDamages/value")).c_str(), number("/rankings/muWeeklyDamages/rank"));
+    ImGui::Text("Damage in total: %s (place %.0f)", animation::exact_number(number("/rankings/muDamages/value")).c_str(), number("/rankings/muDamages/rank"));
 }
 
 void show_profile(Editor& editor) {
@@ -128,9 +128,9 @@ void show_profile(Editor& editor) {
     }
     const auto number = [&](const char* path) { return player.value(json::json_pointer(path), 0.0); };
     ImGui::Text("Level: %.0f", number("/leveling/level"));
-    ImGui::Text("Damage this week: %.0f (place %.0f)", number("/rankings/weeklyUserDamages/value"),
+    ImGui::Text("Damage this week: %s (place %.0f)", animation::exact_number(number("/rankings/weeklyUserDamages/value")).c_str(),
                 number("/rankings/weeklyUserDamages/rank"));
-    ImGui::Text("Damage in total: %.0f (place %.0f)", number("/rankings/userDamages/value"),
+    ImGui::Text("Damage in total: %s (place %.0f)", animation::exact_number(number("/rankings/userDamages/value")).c_str(),
                 number("/rankings/userDamages/rank"));
 
     if (window.public_task.running()) ImGui::TextDisabled("Loading...");

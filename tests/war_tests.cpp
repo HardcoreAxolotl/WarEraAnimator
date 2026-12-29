@@ -54,6 +54,16 @@ static void short_numbers() {
     CHECK(short_number(0) == "0" && short_number(999) == "999" && short_number(9970) == "9.97k");
     CHECK(short_number(60.4e6) == "60.4M" && short_number(44e6) == "44M" && short_number(115500) == "115.5k");
     CHECK(short_number(999999) == "1M" && short_number(1.02e9) == "1.02B" && short_number(6.9e6) == "6.9M");
+    CHECK(short_number(3.2e12) == "3.2T" && short_number(4.56e15) == "4.56Qa" && short_number(1e18) == "1Qi" && short_number(7.5e33) == "7.5Dc");
+    CHECK(short_number(999.9999e12) == "1Qa" && short_number(2.5e36) == "2.5e36");
+    CHECK(exact_number(4125000) == "4.125M" && exact_number(4.125e12) == "4.125T" && exact_number(850) == "850" && exact_number(999999.99) == "1M" && exact_number(0) == "0");
+}
+
+static void numbers_can_be_typed() {
+    CHECK(read_number("4.125M") == 4125000.0 && read_number(" 3 t ") == 3e12 && read_number("2qa") == 2e15 && read_number("1.5Dc") == 1.5e33);
+    CHECK(read_number("4125k") == 4125000.0 && read_number("4,125,000") == 4125000.0 && read_number("4,5M") == 4500000.0 && read_number("5e9") == 5e9 && read_number("12") == 12.0);
+    CHECK(!read_number("") && !read_number("many") && !read_number("5 apples") && !read_number("-3M") && !read_number("nan") && !read_number("1e999"));
+    for (const double number : {1.0, 999.0, 1250.0, 4125000.0, 7.77e14, 3.5e29, 2.5e36}) CHECK(std::abs(*read_number(exact_number(number)) / number - 1) < 1e-9);
 }
 
 static void it_gets_dark() {
@@ -169,6 +179,7 @@ int main() {
     the_same_news_twice();
     mixing();
     short_numbers();
+    numbers_can_be_typed();
     it_gets_dark();
     saved_and_opened();
     std::printf("%d failures\n", failures);

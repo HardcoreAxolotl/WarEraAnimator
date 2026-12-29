@@ -161,7 +161,8 @@ void show_fight(Editor& editor, Group& group) {
         if (group.target != 0) {
             ImGui::Checkbox("Show the damage", &group.numbers);
             ImGui::SetItemTooltip("Every hit shows a number, like in the game");
-            if (group.numbers) ImGui::DragFloat(ui::field("Of one hit"), &group.hit, std::max(1.0f, group.hit * 0.01f), 1.0f, 1e9f, "about %.0f", ImGuiSliderFlags_AlwaysClamp);
+            double hit = group.hit;
+            if (group.numbers && ui::big_number(ui::field("About, per hit"), hit)) group.hit = static_cast<float>(std::clamp(hit, 1.0, 1e36));
             if (ImGui::DragInt(ui::field("From frame"), &group.fight_start, 0.25f, 0, 100000)) group.fight_end = std::max(group.fight_end, group.fight_start + 1);
             if (ImGui::DragInt(ui::field("To frame"), &group.fight_end, 0.25f, 1, 100000)) group.fight_end = std::max(group.fight_end, group.fight_start + 1);
         }

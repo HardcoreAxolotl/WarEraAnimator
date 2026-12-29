@@ -211,7 +211,7 @@ Scene make_demo_scene() {
                       .defender = libya,
                       .attacker = greece,
                       .resource = "",
-                      .rounds = {{12.4e6, 21.6e6, 171, 300}, {9.1e6, 24.3e6, 122, 300}},
+                      .rounds = {{12.4e9, 21.6e9, 171, 300}, {0.91e12, 4.125e12, 122, 300}},  // from billions to trillions
                       .fighters = {},
                       .start = 190,
                       .end = 345,

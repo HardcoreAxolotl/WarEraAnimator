@@ -1,9 +1,14 @@
 #include "animation/battle.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <numbers>
+#include <string>
+#include <system_error>
 #include <utility>
 
 namespace animation {
@@ -53,22 +58,66 @@ BattleState battle_at(const BattleCard& card, double frame) {
     return state;
 }
 
-std::string short_number(double number) {
+namespace {
+
+struct Size { double size; const char* name; };
+constexpr Size sizes[]{{1e33, "Dc"}, {1e30, "No"}, {1e27, "Oc"}, {1e24, "Sp"}, {1e21, "Sx"}, {1e18, "Qi"}, {1e15, "Qa"}, {1e12, "T"}, {1e9, "B"}, {1e6, "M"}, {1e3, "k"}};
+
+// `digits`: after the point. Below 0: two for small numbers and one for others.
+std::string write_number(double number, int digits, double nearly) {
+    char text[40];
+    if (number >= 1e36) {  // nobody has a letter for this
+        std::snprintf(text, sizeof text, "%.6g", number);
+        std::string out = text;
+        if (const auto plus = out.find('+'); plus != std::string::npos) out.erase(plus, 1);
+        return out;
+    }
     const char* letter = "";
-    for (const auto& [size, name] : {std::pair{1e9, "B"}, std::pair{1e6, "M"}, std::pair{1e3, "k"}}) {
-        if (number < size * 0.9995) continue;
+    for (const auto& [size, name] : sizes) {
+        if (number < size * nearly) continue;  // 999999 is 1M, and not 1000k
         number /= size;
         letter = name;
         break;
     }
-    char text[32];
-    std::snprintf(text, sizeof text, *letter == '\0' ? "%.0f" : number < 9.995 ? "%.2f" : "%.1f", number);
+    std::snprintf(text, sizeof text, "%.*f", *letter == '\0' ? 0 : digits >= 0 ? digits : number < 9.995 ? 2 : 1, number);
     std::string out = text;
     if (out.find('.') != std::string::npos) {
         while (out.back() == '0') out.pop_back();
         if (out.back() == '.') out.pop_back();
     }
     return out + letter;
+}
+
+}  // namespace
+
+std::string short_number(double number) { return write_number(number, -1, 0.9995); }
+std::string exact_number(double number) { return write_number(number, 3, 0.9999995); }
+
+std::optional<double> read_number(const std::string& text) {
+    std::string digits, letters;
+    for (const char letter : text) {
+        if (std::isspace(static_cast<unsigned char>(letter))) continue;
+        const bool exponent = (letter == 'e' || letter == 'E') && letters.empty() && !digits.empty();
+        if (letters.empty() && (std::isdigit(static_cast<unsigned char>(letter)) || letter == '.' || letter == ',' || exponent)) digits += letter;
+        else letters += static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+    }
+    // One comma without three digits behind it is a point: 4,5M. All others only make a long number easier to read.
+    const auto comma = digits.find(',');
+    if (comma != std::string::npos && digits.find(',', comma + 1) == std::string::npos && digits.find('.') == std::string::npos && digits.size() - comma != 4) digits[comma] = '.';
+    std::erase(digits, ',');
+    double number = 0;
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), number);
+    if (digits.empty() || error != std::errc{} || end != digits.data() + digits.size()) return std::nullopt;
+    if (!letters.empty()) {
+        const auto found = std::ranges::find_if(sizes, [&](const Size& size) {
+            std::string name = size.name;
+            for (char& letter : name) letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+            return name == letters;
+        });
+        if (found == std::end(sizes)) return std::nullopt;
+        number *= found->size;
+    }
+    return std::isfinite(number) ? std::optional(number) : std::nullopt;
 }
 
 }  // namespace animation

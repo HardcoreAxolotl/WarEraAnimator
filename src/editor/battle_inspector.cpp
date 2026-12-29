@@ -107,13 +107,16 @@ void show_real_battles(Editor& editor, Object& object) {
 }
 
 bool damage_pair(const char* name, double& defender, double& attacker) {
-    double pair[2]{defender / 1000, attacker / 1000};
-    constexpr double least = 0;
-    const auto speed = static_cast<float>(std::max({1.0, pair[0] * 0.005, pair[1] * 0.005}));
-    if (!ImGui::DragScalarN(ui::field(name), ImGuiDataType_Double, pair, 2, speed, &least, nullptr, "%.0fk")) return false;
-    defender = std::max(0.0, pair[0]) * 1000;
-    attacker = std::max(0.0, pair[1]) * 1000;
-    return true;
+    ui::field(name);
+    ImGui::PushID(name);
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x, width = (ImGui::GetContentRegionAvail().x - gap) / 2;
+    ImGui::SetNextItemWidth(width);
+    bool changed = ui::big_number("##defender", defender);
+    ImGui::SameLine(0, gap);
+    ImGui::SetNextItemWidth(width);
+    changed |= ui::big_number("##attacker", attacker);
+    ImGui::PopID();
+    return changed;
 }
 
 void show_rounds(BattleCard& card) {
@@ -145,9 +148,7 @@ void show_fighters(BattleCard& card) {
         animation::Fighter& fighter = card.fighters[i];
         ImGui::PushID(static_cast<int>(i));
         input_text(fighter.attacks ? "Attacker" : "Defender", fighter.name);
-        double damage = fighter.damage / 1000;
-        constexpr double least = 0;
-        if (ImGui::DragScalar(ui::field("Damage"), ImGuiDataType_Double, &damage, static_cast<float>(std::max(1.0, damage * 0.005)), &least, nullptr, "%.0fk")) fighter.damage = std::max(0.0, damage) * 1000;
+        ui::big_number(ui::field("Damage"), fighter.damage);
         if (ImGui::SmallButton("Other side")) fighter.attacks = !fighter.attacks;
         ImGui::SameLine();
         if (ImGui::SmallButton("Remove")) remove = static_cast<int>(i);

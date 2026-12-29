@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,8 @@ struct BattleState {
 // The numbers at this moment. They grow unevenly, so the two sides overtake each other, and end exactly at the given ones.
 BattleState battle_at(const BattleCard& card, double frame);
 
-std::string short_number(double number);  // like the game: 999, 9.97k, 60.4M, 44M
+std::string short_number(double number);  // like the game: 999, 9.97k, 60.4M, 44M. After T come Qa, Qi, Sx, Sp, Oc, No and Dc
+std::string exact_number(double number);  // the same with up to three digits after the point: 4.125M
+std::optional<double> read_number(const std::string& text);  // "4.125M", "3 t" or "4,125,000". Nothing if it is not a number
 
 }  // namespace animation

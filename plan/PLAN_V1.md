@@ -178,6 +178,9 @@ ships, jets and cards. All of them are linked to the campaign (1.3), so moving i
 **Tests:** two countries, five against one, not enough land, islands, a country without a border, the same seed twice.
 **Done when:** Ctrl+click on three countries, right click on a fourth, and a believable war plays.
 
+**1.4.1:** big numbers are written as 4.125M everywhere, with letters far above T: Qa, Qi, Sx, Sp, Oc, No, Dc. `ui::big_number` is the
+field for them: drag it, or type "3T". `read_number` and `exact_number` are in `animation/battle.cpp`.
+
 ---
 
 ## 1.5 Military units

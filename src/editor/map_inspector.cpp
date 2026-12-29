@@ -80,7 +80,7 @@ void show_country(Editor& editor, const std::string& id) {
         population += region.population;
     }
     ImGui::TextDisabled("%d regions, %lld people", static_cast<int>(land.size()), population);
-    ImGui::TextDisabled("Money %.0f, damage this week %.1f million", country->money, country->weekly_damage / 1e6);
+    ImGui::TextDisabled("Money %s, damage this week %s", animation::exact_number(country->money).c_str(), animation::exact_number(country->weekly_damage).c_str());
 
     if (ui::section("Name and color")) {
         // What is changed here is only kept if it is different from the game.

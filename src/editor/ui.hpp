@@ -27,6 +27,9 @@ void reset_layout();
 // label, so use it right in the call: ImGui::DragInt(ui::field("Leaves at"), &frame)
 const char* field(const char* name);
 
+// A big number like 4.125M. Drag it, or double-click it to type: "4.125M", "3T" and "4125000" all work.
+bool big_number(const char* label, double& number);
+
 // A part of a window that folds. The editor remembers which ones are open, also when something else is selected.
 bool section(const char* name, bool open_at_first = true);
 
