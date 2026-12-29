@@ -181,6 +181,10 @@ ships, jets and cards. All of them are linked to the campaign (1.3), so moving i
 **1.4.1:** big numbers are written as 4.125M everywhere, with letters far above T: Qa, Qi, Sx, Sp, Oc, No, Dc. `ui::big_number` is the
 field for them: drag it, or type "3T". `read_number` and `exact_number` are in `animation/battle.cpp`.
 
+**1.4.2:** every battle card has an end result for each side and a graph of how the damage gets there. The lines are `defender_flow` and
+`attacker_flow` in `BattleCard` (`animation/battle_flow.cpp`), the graph is in `editor/battle_flow.cpp`. With a graph, the rounds keep
+their points and get their damage from the lines. Without one, everything is as before. Project files are version 10 now.
+
 ---
 
 ## 1.5 Military units

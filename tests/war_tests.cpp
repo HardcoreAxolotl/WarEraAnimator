@@ -50,6 +50,59 @@ static void battle_numbers() {
     CHECK(battle_at(BattleCard{}, 50).round == 0);  // no rounds at all
 }
 
+static void flow_of_a_battle() {
+    BattleCard card = three_rounds();
+    set_result(card, false, 158000);
+    set_result(card, true, 157400);
+    CHECK(result_of(card, false) == 158000 && result_of(card, true) == 157400);
+    CHECK(card.rounds[0].defender_damage > card.rounds[1].defender_damage);  // the rounds keep their share
+    card.defender_flow = {{0, 0}, {0.25, 10.0 / 158}, {0.5, 45.0 / 158}, {0.75, 53.6 / 158}, {1, 1}};
+    const auto now = [&](double time) { return battle_at(card, frame_of_fight(card, time)); };
+    CHECK(std::abs(now(0.25).defender_total - 10000) < 1 && std::abs(now(0.5).defender_total - 45000) < 1 && std::abs(now(0.75).defender_total - 53600) < 1);
+    CHECK(battle_at(card, 0).defender_total == 0 && std::abs(battle_at(card, 1000).defender_total - 158000) < 1e-6);
+    CHECK(std::abs(battle_at(card, 1000).attacker_total - 157400) < 1e-6);  // the other side has no graph yet
+
+    for (const FlowPreset& preset : flow_presets) {
+        use_flow(card, preset);
+        BattleState last;
+        for (double frame = 90; frame < 420; frame += 0.5) {
+            const BattleState state = battle_at(card, frame);
+            CHECK(state.defender_total >= last.defender_total - 1e-6 && state.attacker_total >= last.attacker_total - 1e-6);
+            CHECK(state.defender_total <= 158000 + 1e-6 && state.attacker_total <= 157400 + 1e-6);
+            if (state.round == last.round) CHECK(state.defender_points >= last.defender_points && state.attacker_points >= last.attacker_points);
+            if (state.left > 0) CHECK(state.defender_won + state.attacker_won == state.round);
+            last = state;
+        }
+        CHECK(last.defender_won == 1 && last.attacker_won == 2 && last.attacker_points == 300 && last.defender_points == 250);
+        CHECK(std::abs(last.defender_total - 158000) < 1e-6 && std::abs(last.attacker_total - 157400) < 1e-6);
+        CHECK(std::abs(last.defender_damage) <= 158000);
+    }
+    use_flow(card, *std::ranges::find(flow_presets, std::string("Comeback"), &FlowPreset::name));
+    CHECK(now(0.6).attacker_total > now(0.6).defender_total * 1.2);  // the winner is far behind
+    set_result(card, false, 1e12);                                 // also when it wins by a lot
+    use_flow(card, *std::ranges::find(flow_presets, std::string("Comeback"), &FlowPreset::name));
+    CHECK(now(0.6).attacker_total > now(0.6).defender_total);
+
+    // Starting a graph hardly changes what was there.
+    const BattleCard before = three_rounds();
+    BattleCard drawn = before;
+    drawn.defender_flow = usual_flow(before, false);
+    drawn.attacker_flow = usual_flow(before, true);
+    for (double frame = 100; frame <= 400; frame += 10) CHECK(std::abs(battle_at(drawn, frame).attacker_total - battle_at(before, frame).attacker_total) < 16.5e6 * 0.06);
+    CHECK(std::abs(frame_of_fight(before, 1) - 390) < 1e-9 && std::abs(frame_of_fight(before, 0) - 100) < 1e-9);
+    for (const double time : {0.1, 0.3, 0.62, 0.99}) CHECK(std::abs(fight_time(before, frame_of_fight(before, time)) - time) < 1e-9);
+
+    // One typed number pushes the others out of its way, and never the ends.
+    std::vector<FlowPoint> flow{{0, 0}, {0.3, 0.2}, {0.6, 0.4}, {1, 1}};
+    set_part(flow, 1, 0.7);
+    CHECK((flow == std::vector<FlowPoint>{{0, 0}, {0.3, 0.7}, {0.6, 0.7}, {1, 1}}));
+    set_part(flow, 2, 0.1);
+    CHECK((flow == std::vector<FlowPoint>{{0, 0}, {0.3, 0.1}, {0.6, 0.1}, {1, 1}}));
+    BattleCard empty;
+    set_result(empty, true, 5);
+    CHECK(result_of(empty, true) == 5 && result_of(BattleCard{}, false) == 0 && usual_flow(BattleCard{}, false).size() >= 2);
+}
+
 static void short_numbers() {
     CHECK(short_number(0) == "0" && short_number(999) == "999" && short_number(9970) == "9.97k");
     CHECK(short_number(60.4e6) == "60.4M" && short_number(44e6) == "44M" && short_number(115500) == "115.5k");
@@ -152,6 +205,7 @@ static void saved_and_opened() {
     object.battle.defender_bounty = 0.5f;
     object.battle.small = object.battle.show_graph = object.battle.show_fighters = true;
     object.battle.show_clock = false;
+    use_flow(object.battle, flow_presets[3]);
     Object& unit = scene.add(Shape::player, "Unit");
     unit.player.is_unit = true;
     unit.player.members = 19;
@@ -178,6 +232,7 @@ int main() {
     dates();
     the_same_news_twice();
     mixing();
+    flow_of_a_battle();
     short_numbers();
     numbers_can_be_typed();
     it_gets_dark();

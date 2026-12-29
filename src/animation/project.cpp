@@ -16,7 +16,7 @@ namespace {
 
 using json = nlohmann::ordered_json;  // keeps the version first and the file readable
 
-constexpr int current_version = 9;  // raise it when the format changes, and keep reading the old ones
+constexpr int current_version = 10;  // raise it when the format changes, and keep reading the old ones
 
 // Kinds are saved by name, so their order in the code can change.
 template <class Enum, class Names>
@@ -135,6 +135,24 @@ PlayerCard read_player(const json& in) {
     return player;
 }
 
+json write(const std::vector<FlowPoint>& flow) {
+    json out = json::array();
+    for (const FlowPoint& point : flow) out.push_back({point.time, point.part});
+    return out;
+}
+
+// A file can be changed by hand: the graph has to go from left to right, and never down.
+std::vector<FlowPoint> read_flow(const json& in) {
+    std::vector<FlowPoint> flow;
+    for (const json& point : in) flow.push_back({std::clamp(point.at(0).get<double>(), 0.0, 1.0), std::clamp(point.at(1).get<double>(), 0.0, 1.0)});
+    if (flow.size() < 2) return {};
+    std::ranges::stable_sort(flow, {}, &FlowPoint::time);
+    for (std::size_t i = 1; i < flow.size(); ++i) flow[i].part = std::max(flow[i].part, flow[i - 1].part);
+    flow.front().time = 0;
+    flow.back() = {1, 1};
+    return flow;
+}
+
 json write(const BattleCard& card) {
     json out{{"title", card.title},
              {"defender", card.defender},
@@ -148,6 +166,8 @@ json write(const BattleCard& card) {
              {"show_clock", card.show_clock},
              {"show_fighters", card.show_fighters},
              {"show_graph", card.show_graph},
+             {"defender_flow", write(card.defender_flow)},
+             {"attacker_flow", write(card.attacker_flow)},
              {"rounds", json::array()},
              {"fighters", json::array()}};
     for (const BattleRound& round : card.rounds) {
@@ -176,6 +196,8 @@ BattleCard read_battle(const json& in) {
     in.at("show_clock").get_to(card.show_clock);
     in.at("show_fighters").get_to(card.show_fighters);
     in.at("show_graph").get_to(card.show_graph);
+    card.defender_flow = read_flow(in.value("defender_flow", json::array()));  // new in version 10
+    card.attacker_flow = read_flow(in.value("attacker_flow", json::array()));
     for (const json& round : in.at("rounds")) {
         card.rounds.push_back({round.at("defender_damage").get<double>(), round.at("attacker_damage").get<double>(),
                                round.at("defender_points").get<int>(), round.at("attacker_points").get<int>()});

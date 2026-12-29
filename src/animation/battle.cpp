@@ -28,6 +28,19 @@ double grow(double part, double number) {
 
 }  // namespace
 
+double fight_time(const BattleCard& card, double frame) {
+    const auto count = static_cast<double>(std::max<std::size_t>(1, card.rounds.size()));
+    const double at = std::clamp((frame - card.start) / std::max(1, card.end - card.start), 0.0, 1.0) * count;
+    const double round = std::min(count - 1, std::floor(at));
+    return (round + std::min(1.0, (at - round) / fighting)) / count;
+}
+
+double frame_of_fight(const BattleCard& card, double time) {
+    const auto count = static_cast<double>(std::max<std::size_t>(1, card.rounds.size()));
+    const double at = std::clamp(time, 0.0, 1.0) * count, round = std::max(0.0, std::ceil(at - 1e-9) - 1);
+    return card.start + (round + (at - round) * fighting) * std::max(1, card.end - card.start) / count;
+}
+
 BattleState battle_at(const BattleCard& card, double frame) {
     BattleState state;
     const int count = static_cast<int>(card.rounds.size());
@@ -41,7 +54,16 @@ BattleState battle_at(const BattleCard& card, double frame) {
         const BattleRound& round = card.rounds[static_cast<std::size_t>(i)];
         const double decided = card.start + (i + fighting) * one;
         const double part = i < state.round ? 1.0 : std::clamp(1 - (decided - frame) / (fighting * one), 0.0, 1.0);
-        const double defender = round.defender_damage * grow(part, i * 4 + 1), attacker = round.attacker_damage * grow(part, i * 4 + 2);
+        // One side: its damage in this round, and how much of its points it has. A graph decides both.
+        struct Side { double damage, points; };
+        const auto side = [&](const std::vector<FlowPoint>& flow, bool attacks, double usual, int number) -> Side {
+            if (flow.size() < 2) return {usual * grow(part, i * 4 + number), grow(part, i * 4 + number + 2)};
+            const double from = i == 0 ? 0.0 : flow_at(flow, static_cast<double>(i) / count), to = flow_at(flow, static_cast<double>(i + 1) / count);
+            const double now = flow_at(flow, (i + part) / count);
+            return {result_of(card, attacks) * (now - from), part >= 1 ? 1.0 : to - from > 1e-9 ? (now - from) / (to - from) : part};
+        };
+        const Side left = side(card.defender_flow, false, round.defender_damage, 1), right = side(card.attacker_flow, true, round.attacker_damage, 2);
+        const double defender = left.damage, attacker = right.damage;
         state.defender_total += defender;
         state.attacker_total += attacker;
         if (part >= 1 && std::max(round.defender_points, round.attacker_points) >= points_to_win) {
@@ -51,8 +73,13 @@ BattleState battle_at(const BattleCard& card, double frame) {
         if (i < state.round) continue;
         state.defender_damage = defender;
         state.attacker_damage = attacker;
-        state.defender_points = static_cast<int>(std::floor(round.defender_points * grow(part, i * 4 + 3) + 1e-6));
-        state.attacker_points = static_cast<int>(std::floor(round.attacker_points * grow(part, i * 4 + 4) + 1e-6));
+        // Nobody has all points before the round is decided.
+        const auto points = [&](int all, double share) {
+            const int now = static_cast<int>(std::floor(all * share + 1e-6));
+            return part < 1 && all >= points_to_win ? std::min(now, points_to_win - 1) : now;
+        };
+        state.defender_points = points(round.defender_points, left.points);
+        state.attacker_points = points(round.attacker_points, right.points);
         state.left = std::max(0.0, decided - std::max(frame, static_cast<double>(card.start)));
     }
     return state;

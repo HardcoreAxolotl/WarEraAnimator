@@ -195,6 +195,9 @@ Scene make_demo_scene() {
                      .start = 140,
                      .end = 330,
                      .show_graph = true};
+    // Drawn by hand: Libya is far ahead, and then Egypt breaks through.
+    battle.battle.defender_flow = {{0, 0}, {0.3, 0.42}, {0.62, 0.86}, {1, 1}};
+    battle.battle.attacker_flow = {{0, 0}, {0.3, 0.14}, {0.62, 0.38}, {0.8, 0.8}, {1, 1}};
     add_effect(battle, EffectKind::slide_in, 128, 18);
     battle.effects.back().direction = 0;
     battle.effects.back().amount = 460;

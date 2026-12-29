@@ -5,6 +5,7 @@
 #include <cmath>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "animation/war_history.hpp"
 #include "battle_card.hpp"
@@ -36,6 +37,8 @@ void use_battle(Editor& editor, Object& object, const warera::RealBattle& battle
     card.show_clock = old.show_clock;
     card.show_fighters = old.show_fighters;
     card.show_graph = old.show_graph;
+    card.defender_flow = old.defender_flow;
+    card.attacker_flow = old.attacker_flow;
     if (const warera::Region* region = region_of(editor, battle.region)) {
         card.title = region->name;
         card.resource = region->resource;
@@ -121,6 +124,9 @@ bool damage_pair(const char* name, double& defender, double& attacker) {
 
 void show_rounds(BattleCard& card) {
     ui::hint("The defender is on the left. Whoever has 300 points wins the round.");
+    // With a graph, the end result stays and the graph decides the damage of every round.
+    const bool drawn = card.defender_flow.size() >= 2 || card.attacker_flow.size() >= 2;
+    const double defender = animation::result_of(card, false), attacker = animation::result_of(card, true);
     for (std::size_t i = 0; i < card.rounds.size(); ++i) {
         BattleRound& round = card.rounds[i];
         ImGui::PushID(static_cast<int>(i));
@@ -130,16 +136,28 @@ void show_rounds(BattleCard& card) {
             round.defender_points = std::clamp(points[0], 0, 400);
             round.attacker_points = std::clamp(points[1], 0, 400);
         }
-        damage_pair("Damage", round.defender_damage, round.attacker_damage);
+        if (drawn) {
+            const auto count = static_cast<double>(card.rounds.size()), at = static_cast<double>(i);
+            const auto damage = [&](const std::vector<animation::FlowPoint>& flow, double usual, double all) {
+                return animation::short_number(flow.size() < 2 ? usual : all * (animation::flow_at(flow, (at + 1) / count) - (i == 0 ? 0.0 : animation::flow_at(flow, at / count))));
+            };
+            ImGui::TextDisabled("Damage from the graph: %s and %s", damage(card.defender_flow, round.defender_damage, defender).c_str(), damage(card.attacker_flow, round.attacker_damage, attacker).c_str());
+        } else {
+            damage_pair("Damage", round.defender_damage, round.attacker_damage);
+        }
         const bool removed = card.rounds.size() > 1 && ImGui::SmallButton("Remove");
         ImGui::PopID();
         if (removed) {
             card.rounds.erase(card.rounds.begin() + static_cast<std::ptrdiff_t>(i));
+            if (drawn) {
+                animation::set_result(card, false, defender);
+                animation::set_result(card, true, attacker);
+            }
             break;
         }
     }
     ImGui::Spacing();
-    if (card.rounds.size() < 9 && ui::wide_button("+  Add round")) card.rounds.push_back({3e6, 4e6, 210, 300});
+    if (card.rounds.size() < 9 && ui::wide_button("+  Add round")) card.rounds.push_back(drawn ? BattleRound{0, 0, 210, 300} : BattleRound{3e6, 4e6, 210, 300});
 }
 
 void show_fighters(BattleCard& card) {
@@ -218,6 +236,8 @@ void show_battle(Editor& editor, Object& object) {
             if (ImGui::Button("Swap them")) {
                 std::swap(card.defender, card.attacker);
                 std::swap(card.defender_bounty, card.attacker_bounty);
+                std::swap(card.defender_flow, card.attacker_flow);
+                editor.flow_pick = {};
                 for (BattleRound& round : card.rounds) {
                     std::swap(round.defender_damage, round.attacker_damage);
                     std::swap(round.defender_points, round.attacker_points);
@@ -231,6 +251,7 @@ void show_battle(Editor& editor, Object& object) {
         if (ImGui::DragInt(ui::field("Until"), &card.end, 0.25f, 1, 100000)) card.end = std::max(card.end, card.start + 1);
         ImGui::SetItemTooltip("All rounds are fought between these two frames. Drag the red bar in the timeline to move them");
     }
+    if (ui::section("End result")) show_battle_flow(editor, object);
     if (editor.assets.world && ui::section("Real battles")) show_real_battles(editor, object);
     if (ui::section("What it shows")) {
         ImGui::DragFloat(ui::field("Size"), &object.width, std::max(0.01f, object.width * 0.01f), 0.01f, 100000.0f, "%.4g", ImGuiSliderFlags_AlwaysClamp);

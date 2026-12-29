@@ -227,6 +227,13 @@ struct Editor {
     Placing placing = Placing::none;
     Handle handle;  // the one that is being dragged
     int speed_point = -1;       // the same for the speed graph
+    struct FlowPick {  // the chosen point in a battle's graph
+        int object = 0;
+        bool attacks = false;
+        int point = -1;
+        bool dragged = false;
+        std::vector<animation::FlowPoint> before{};  // the line when the drag began
+    } flow_pick;
     bool adds_to_board = true;  // the layer of new objects
     int image_for = 0;          // the object that gets the chosen file. 0: a new one
     Pictures pictures;
@@ -342,7 +349,8 @@ void show_battle(Editor& editor, animation::Object& object);  // its Inspector
 bool own_card(Editor& editor, const std::string& region);
 std::string card_at(const Editor& editor, SkPoint point);  // the region of the card here, or nothing
 bool has_map_card(const Editor& editor, const std::string& region);
-void own_all_cards(Editor& editor);  // that can be seen now
+void own_all_cards(Editor& editor);
+void show_battle_flow(Editor& editor, animation::Object& object);  // the end result, and the graph of how it gets there  // that can be seen now
 void show_map_card(Editor& editor, int region);  // in the Inspector of a region
 void show_history(Editor& editor);                          // a part of the World window
 

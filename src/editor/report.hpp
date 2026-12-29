@@ -7,7 +7,7 @@
 
 #include "animation/scene.hpp"
 
-inline constexpr const char* editor_version = "1.4.1";
+inline constexpr const char* editor_version = "1.4.2";
 inline constexpr const char* issues_page = "https://github.com/HardcoreAxolotl/WarEraAnimator/issues";
 
 // A problem with the editor, written down. It is saved on this computer. Nothing leaves it unless
