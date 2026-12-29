@@ -518,6 +518,7 @@ const Object* Scene::live_camera(double frame, bool film) const {
 }
 
 Camera Scene::camera_at(double frame) const {
+    if (look_through.free) return *look_through.free;
     const Object* camera = live_camera(frame);
     if (!camera) return Camera{.zoom = width / 360.0};
     const Camera view = view_of(*camera, frame);

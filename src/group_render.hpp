@@ -16,5 +16,8 @@ std::vector<double> loss_frames(const animation::Scene& scene, const animation::
 SkPoint goal_of(const animation::Scene& scene, const animation::Group& group);  // in map units
 SkMatrix group_matrix(const animation::Scene& scene, double frame);  // from map units to the picture
 
-// The group with a unit at this point of the picture, or 0.
+// A box in the picture around everyone who is there at this moment. Empty if nobody is.
+SkRect group_box(const Assets& assets, const animation::Scene& scene, const animation::Group& group, double frame);
+
+// The group with a unit at this point of the picture, or 0. Not one that is locked.
 int group_at(const Assets& assets, const animation::Scene& scene, double frame, SkPoint point);

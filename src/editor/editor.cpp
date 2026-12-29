@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "editor/commands.hpp"
+
 std::int32_t Editor::whole_frame() const { return static_cast<std::int32_t>(std::lround(frame)); }
 
 void Editor::go_to(double new_frame) {
@@ -13,6 +15,7 @@ void Editor::go_to(double new_frame) {
 }
 
 void Editor::select(int id) {
+    others.clear();
     if (id == selected_object) return;
     selected_object = id;
     placing = Placing::none;
@@ -56,33 +59,13 @@ void update_editor(Editor& editor, float seconds) {
     // Looking through a camera ends when something else is selected.
     const animation::Object* camera = editor.object();
     if (!camera || camera->shape != animation::Shape::camera) editor.looks_through_selected = false;
+    editor.scene.look_through.free = editor.playing ? std::nullopt : editor.free_view;
     editor.scene.look_through.camera = editor.looks_through_selected && !editor.playing ? camera->id : 0;
     // One undo step per finished change, not one per pixel of a drag.
     const bool scrolling = ImGui::GetTime() - editor.last_scroll < 0.6;
     if (!ImGui::IsAnyItemActive() && !ImGui::IsAnyMouseDown() && !scrolling) editor.history.remember(editor.scene);
 
-    if (!ImGui::GetIO().WantTextInput) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-            if (editor.playing) editor.go_to(editor.frame);
-            else editor.playing = true;
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) editor.placing = Placing::none;
-        for (const bool forward : {false, true}) {
-            if (!ImGui::IsKeyPressed(forward ? ImGuiKey_RightArrow : ImGuiKey_LeftArrow) || ImGui::GetIO().KeyAlt) continue;  // Alt: see timeline.cpp
-            if (ImGui::GetIO().KeyCtrl) jump_to_key(editor, forward);
-            else editor.go_to(editor.whole_frame() + (forward ? 1 : -1) * (ImGui::GetIO().KeyShift ? 10 : 1));
-        }
-        if (ImGui::IsKeyPressed(ImGuiKey_Home)) editor.go_to(0);
-        if (ImGui::IsKeyPressed(ImGuiKey_End)) editor.go_to(editor.scene.length);
-
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D)) duplicate_selected(editor);
-        if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) editor.controls_open = !editor.controls_open;
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) undo(editor);
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z) ||
-            ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) {
-            redo(editor);
-        }
-    }
+    run_hotkeys(editor);
 
     if (editor.playing) {
         editor.frame = std::fmod(editor.frame + seconds * editor.scene.frames_per_second, editor.scene.length);

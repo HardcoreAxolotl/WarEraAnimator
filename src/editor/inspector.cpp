@@ -342,128 +342,21 @@ void show_key_button(Editor& editor, Track& track) {
     }
 }
 
-void duplicate_selected(Editor& editor) {
-    if (const Group* group = editor.group()) {
-        Group copy = *group;
-        copy.id = editor.scene.next_id++;
-        copy.name += " copy";
-        const int id = editor.scene.groups.emplace_back(std::move(copy)).id;
-        editor.select(id);
-    } else if (editor.object()) {
-        editor.select(editor.scene.duplicate(editor.selected_object).id);
-    }
-}
-
-void remove_selected(Editor& editor) {
-    if (!editor.object() && !editor.group()) return;
-    editor.scene.remove(editor.selected_object);
-    editor.select(0);
-}
-
-// 1 brings the selected object one step to the front, -1 sends it one step back.
-static void move_in_list(Editor& editor, int step) {
-    auto& objects = editor.scene.objects;
-    const auto selected = std::ranges::find(objects, editor.selected_object, &Object::id);
-    if (selected == objects.end()) return;
-    // Only things in the same layer are above or below each other.
-    const bool board = editor.scene.on_board(*selected);
-    for (auto other = selected; step > 0 ? std::next(other) != objects.end() : other != objects.begin();) {
-        other += step;
-        if (editor.scene.on_board(*other) != board) continue;
-        std::iter_swap(selected, other);
-        return;
-    }
-}
-
-static void show_add_menu(Editor& editor) {
-    if (editor.assets.world && editor.scene.map.shown) {
-        if (ImGui::RadioButton("On the board", editor.adds_to_board)) editor.adds_to_board = true;
-        ImGui::SetItemTooltip("At a place on the map");
-        ImGui::SameLine();
-        if (ImGui::RadioButton("In the UI", !editor.adds_to_board)) editor.adds_to_board = false;
-        ImGui::SetItemTooltip("On the screen, wherever the camera goes");
-        ImGui::Separator();
-    }
-    if (ImGui::BeginMenu("Group of units")) {
-        for (const units::UnitInfo& unit : units::all) {
-            if (unit.name != "Explosion" && ImGui::MenuItem((std::string(unit.name) + " group").c_str())) add_group(editor, unit);
-        }
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Single unit")) {
-        for (const units::UnitInfo& unit : units::all) {
-            const std::string name(unit.name);
-            if (!ImGui::MenuItem(name.c_str())) continue;
-            Object& object = add_object(editor, Shape::unit, name);
-            object.unit = name;
-            object.width *= (object.on_map ? unit.map_size : unit.size) / 200.0f;  // it was made 200 long
-            object.track(Property::color).base = {unit.color.fR, unit.color.fG, unit.color.fB};
-            object.trail = true;
-            if (name == "Explosion") object.start = editor.whole_frame();  // it goes off when it appears
-        }
-        ImGui::EndMenu();
-    }
-    ImGui::Separator();
-    if (ImGui::MenuItem("Battle card")) {
-        animation::BattleCard card = make_battle(editor);  // before the new object is selected instead of the map
-        Object& object = add_object(editor, Shape::battle, "Battle");
-        object.battle = std::move(card);
-        editor.go_to(editor.frame);
-        editor.placing = Placing::object;
-    }
-    ImGui::SetItemTooltip("Two countries that fight: their rounds, points and damage.\nSelect a region on the map first to make it about that one");
-    if (ImGui::MenuItem("Text")) add_object(editor, Shape::text, "Text");
-    if (ImGui::MenuItem("Image...")) ask_image(editor, 0);
-    if (ImGui::MenuItem("Sound...")) ask_sound(editor);
-    if (ImGui::MenuItem("Player or military unit...")) {
-        editor.message = "Search a player or a unit, and then put them in the film";
-        show_tab("Players");
-    }
-    if (ImGui::BeginMenu("Shape")) {
-        for (const Shape shape : {Shape::rectangle, Shape::ellipse, Shape::triangle}) {
-            const char* name = shape_names[static_cast<std::size_t>(shape)];
-            if (ImGui::MenuItem(name)) add_object(editor, shape, name);
-        }
-        ImGui::EndMenu();
-    }
-    ImGui::Separator();
-    if (ImGui::MenuItem("Path")) {
-        Object& path = add_object(editor, Shape::path, "Path");
-        path.outline = path.width * 0.025f;  // 5 when it is 200 wide, like every new object
-        path.path.depart = editor.whole_frame();
-        path.path.arrive = path.path.depart + static_cast<std::int32_t>(3 * editor.scene.frames_per_second);
-        editor.go_to(editor.frame);
-        editor.placing = Placing::path;
-    }
-    ImGui::SetItemTooltip("Click its points in the preview. Anything can follow it");
-    if (editor.assets.world && ImGui::MenuItem("Camera")) add_camera(editor);
-}
-
-void show_add_button(Editor& editor, ImVec2 size) {
-    if (ui::main_button("+  Add", size)) ImGui::OpenPopup("add");
-    if (!ImGui::BeginPopup("add")) return;
-    show_add_menu(editor);
-    ImGui::EndPopup();
-}
-
 // One line of the list: a colored dot, the name, and on the right what it is.
-static void show_list_item(Editor& editor, int id, const std::string& name, const std::string& kind, ImU32 color) {
+static void show_list_item(Editor& editor, int id, const std::string& name, std::string kind, ImU32 color, bool hidden, bool locked) {
+    if (locked) kind = "locked";
+    if (hidden) kind = locked ? "hidden, locked" : "hidden";
     ImGui::PushID(id);
     ui::color_dot(color);
     const float left = ImGui::GetCursorPosX(), space = ImGui::GetContentRegionAvail().x;
-    if (ImGui::Selectable("##item", id == editor.selected_object, ImGuiSelectableFlags_AllowOverlap)) {
-        editor.select(id);
+    if (ImGui::Selectable("##item", editor.selected_object == id || editor.others.contains(id), ImGuiSelectableFlags_AllowOverlap)) {
+        if (ImGui::GetIO().KeyCtrl) editor.toggle(id);
+        else editor.select(id);
         show_tab("Inspector");
     }
     if (ImGui::BeginPopupContextItem("item menu")) {
-        editor.select(id);
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D")) duplicate_selected(editor);
-        if (editor.object()) {
-            if (ImGui::MenuItem("Bring forward")) move_in_list(editor, 1);
-            if (ImGui::MenuItem("Send backward")) move_in_list(editor, -1);
-        }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Delete", "Del")) editor.removes_selected = true;
+        if (!editor.selection().contains(id)) editor.select(id);
+        show_thing_menu(editor);
         ImGui::EndPopup();
     }
     const float kind_width = ImGui::CalcTextSize(kind.c_str()).x;
@@ -471,7 +364,8 @@ static void show_list_item(Editor& editor, int id, const std::string& name, cons
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const float room = space - kind_width - ImGui::GetStyle().ItemSpacing.x;
     ImGui::PushClipRect(at, ImVec2(at.x + std::max(room, 0.0f), at.y + ImGui::GetTextLineHeightWithSpacing()), true);
-    ImGui::TextUnformatted(name.c_str());
+    if (hidden) ImGui::TextDisabled("%s", name.c_str());
+    else ImGui::TextUnformatted(name.c_str());
     ImGui::PopClipRect();
     ImGui::SameLine(left + space - kind_width);
     ImGui::TextDisabled("%s", kind.c_str());
@@ -496,7 +390,7 @@ void show_objects(Editor& editor) {
             if (editor.scene.on_board(object) != board) continue;
             empty = false;
             const std::string kind = object.shape == Shape::unit ? object.unit : shape_names[static_cast<std::size_t>(object.shape)];
-            show_list_item(editor, object.id, object.name, object.name == kind ? "" : kind, list_color(editor, object));
+            show_list_item(editor, object.id, object.name, object.name == kind ? "" : kind, list_color(editor, object), object.hidden, object.locked);
         }
         return empty;
     };
@@ -509,10 +403,9 @@ void show_objects(Editor& editor) {
             if (editor.assets.world && !group.country.empty()) {  // Skia has red and blue the other way around
                 color = (color & 0xFF00FF00u) | (color >> 16 & 0xFFu) | (color & 0xFFu) << 16;
             }
-            show_list_item(editor, group.id, group.name, std::to_string(group.count) + " x " + group.unit, color);
+            show_list_item(editor, group.id, group.name, std::to_string(group.count) + " x " + group.unit, color, group.hidden, group.locked);
         }
     }
-    if (ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) editor.removes_selected = true;
     ImGui::End();
     if (std::exchange(editor.removes_selected, false)) remove_selected(editor);  // not while the list is being drawn
 }
@@ -573,9 +466,74 @@ static void show_object_inspector(Editor& editor, Object& object) {
     if (ui::section("In the film")) show_times(editor, object);
 }
 
+// What can be done with all of them. The names are buttons: a click selects only that one.
+static void show_several(Editor& editor, const std::set<int>& ids) {
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.2f);
+    ImGui::Text("%d things", static_cast<int>(ids.size()));
+    ImGui::PopFont();
+    ui::hint("Drag one of them in the preview to move them all. Ctrl+click adds one, or takes it away.");
+    ImGui::PushID("several");
+    show_thing_menu(editor, false);
+    ImGui::PopID();
+    ImGui::SeparatorText("Selected");
+    int chosen = 0;
+    const auto line = [&](const auto& thing) {
+        if (!ids.contains(thing.id)) return;
+        ImGui::PushID(thing.id);
+        if (ImGui::Selectable(thing.name.c_str())) chosen = thing.id;
+        ImGui::PopID();
+    };
+    for (const Object& object : editor.scene.objects) line(object);
+    for (const Group& group : editor.scene.groups) line(group);
+    if (chosen != 0) editor.select(chosen);
+}
+
+static void show_several_lands(Editor& editor) {
+    const std::vector<int> regions = picked_regions(editor);
+    const std::vector<std::string> countries = picked_countries(editor);
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.2f);
+    ImGui::Text("%d regions", static_cast<int>(regions.size()));
+    ImGui::PopFont();
+    ui::hint("Right-click one of them in the preview: the country of the others can attack it.");
+    ImGui::SeparatorText("When changes happen");
+    show_when(editor);
+    std::string owner;
+    if (show_country_choice(editor, "##all", owner, "Give all of it to...") && !owner.empty()) {
+        for (const int region : regions) give_region(editor, editor.assets.world->regions[static_cast<std::size_t>(region)].id, owner);
+    }
+    if (countries.size() > 1 && ui::section("Between these countries")) {
+        ImGui::TextDisabled("At this frame:");
+        constexpr std::pair<const char*, Relation> all[]{{"War", Relation::war}, {"Alliance", Relation::ally}, {"Peace", Relation::neutral}};
+        for (const auto& [name, relation] : all) {
+            if (relation != Relation::war) ImGui::SameLine();
+            if (!ImGui::Button(name)) continue;
+            for (std::size_t a = 0; a < countries.size(); ++a) for (std::size_t b = a + 1; b < countries.size(); ++b) relate_now(editor, countries[a], countries[b], relation);
+        }
+    }
+    ImGui::SeparatorText("Selected");
+    for (const MapPick& pick : editor.map_choice.all()) {
+        const int region = editor.assets.world->region_index(pick.region);
+        ImGui::PushID((pick.country + "/" + pick.region).c_str());
+        if (ImGui::SmallButton("x")) editor.map_choice.toggle(pick);
+        ImGui::SetItemTooltip("Not this one");
+        ImGui::SameLine();
+        const std::string country = pick.country.empty() ? "no country" : country_film_name(*editor.assets.world, editor.scene.map, pick.country);
+        ImGui::TextUnformatted(region < 0 ? country.c_str() : editor.assets.world->regions[static_cast<std::size_t>(region)].name.c_str());
+        if (region >= 0) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", country.c_str());
+        }
+        ImGui::PopID();
+    }
+}
+
 void show_inspector(Editor& editor) {
     ImGui::Begin("Inspector");
-    if (Object* object = editor.object()) {
+    if (const std::set<int> ids = editor.selection(); ids.size() > 1) {
+        show_several(editor, ids);
+    } else if (editor.assets.world && !editor.map_choice.others.empty()) {
+        show_several_lands(editor);
+    } else if (Object* object = editor.object()) {
         ImGui::PushID(object->id);  // or a text box would carry its text over to the next object
         if (object->shape != Shape::camera) show_object_inspector(editor, *object);
         else if (show_title(editor, object->name, "Camera", "Camera")) show_camera(editor, *object);

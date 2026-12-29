@@ -31,6 +31,12 @@ void add_camera(Editor& editor) {
     const Camera now = editor.scene.camera_at(editor.frame);
     Object& camera = editor.scene.add(Shape::camera, "Camera " + std::to_string(number));
     camera.view.base = now.value();
+    if (editor.add_at) {  // it looks at the mouse
+        const SkPoint middle = map_place(editor, *editor.add_at);
+        camera.view.base = Camera{.x = middle.x(), .y = middle.y(), .zoom = now.zoom}.value();
+        editor.add_at.reset();
+    }
+    editor.free_view.reset();
     editor.select(camera.id);
     editor.go_to(editor.frame);
     editor.looks_through_selected = true;  // so it can be moved at once
@@ -162,7 +168,7 @@ void draw_cameras(Editor& editor, ImVec2 corner, float scale) {
     const SkMatrix matrix = map_matrix(editor.scene, editor.frame);
     ImDrawList& draw = *ImGui::GetWindowDrawList();
     for (const Object& object : editor.scene.objects) {
-        if (object.shape != Shape::camera || object.id != editor.selected_object || (live && live->id == object.id)) continue;
+        if (object.shape != Shape::camera || object.id != editor.selected_object || (live && live->id == object.id && !editor.free_view)) continue;
         // What it sees, as a frame on the map.
         const Camera view = editor.scene.view_of(object, editor.frame);
         const double half_width = editor.scene.width / 2.0 / view.zoom, half_height = editor.scene.height / 2.0 / view.zoom;

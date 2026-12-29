@@ -395,7 +395,7 @@ int object_at(const sk_sp<SkTypeface>& typeface, const Scene& scene, double fram
     for (const Layer layer : {Layer{false, false, true}, Layer{true, false, false}, Layer{true, true, false}}) {
         for (const Object& object : scene.objects | std::views::reverse) {
             const bool is_path = object.shape == Shape::path;
-            if (object.shape == Shape::camera) continue;
+            if (object.shape == Shape::camera || object.locked) continue;
             if (!object.exists_at(frame) || scene.on_board(object) != layer.board || (!layer.all && is_path != layer.paths)) continue;
             const SkMatrix matrix = world_matrix(scene, object, frame);
             const std::optional<SkMatrix> inverse = matrix.invert();

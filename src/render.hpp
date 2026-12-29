@@ -42,7 +42,7 @@ float object_size(const animation::Scene& scene, const animation::Object& object
 // The place and shape of an object at this moment, also on a path.
 animation::Pose scene_pose(const animation::Scene& scene, const animation::Object& object, double frame);
 
-// The front object at this point of the picture, or 0.
+// The front object at this point of the picture, or 0. Not one that is locked.
 int object_at(const sk_sp<SkTypeface>& typeface, const animation::Scene& scene, double frame, SkPoint point);
 
 // The corners of the box around an object, in the picture.

@@ -10,6 +10,10 @@
 #include <imgui_internal.h>  // DockBuilder
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <chrono>
+#include <memory>
+#include <optional>
 #include <string_view>
 
 #include "editor/editor.hpp"
@@ -32,6 +36,17 @@
 #include "include/ports/SkFontScanner_FreeType.h"
 #include "render.hpp"
 
+// What the picture in the preview shows, apart from the scene.
+struct Drawn {
+    double frame = -1;
+    int camera = 0;  // the scene does not count this as a change
+    std::optional<animation::Camera> free;
+    animation::ViewOptions view;
+    std::shared_ptr<const warera::World> world;
+    decltype(Assets::pictures) pictures;
+    bool operator==(const Drawn&) const = default;
+};
+
 struct AppState {
     SDL_Window* window = nullptr;
     SDL_GLContext gl_context = nullptr;
@@ -39,6 +54,9 @@ struct AppState {
 
     sk_sp<GrDirectContext> skia_context;
     sk_sp<SkSurface> preview;  // Skia draws here, and ImGui shows it as an image
+    Drawn drawn;
+    animation::Scene drawn_scene;
+    double drawn_at = -1;
     Editor editor;
 };
 
@@ -46,10 +64,13 @@ struct AppState {
 ImTextureID draw_picture(AppState& state) {
     state.skia_context->resetContext();  // ImGui changed OpenGL's settings since the last frame
 
-    const animation::Scene& scene = state.editor.scene;
-    if (!state.preview || state.preview->width() != scene.width || state.preview->height() != scene.height) {
-        const SkImageInfo info =
-            SkImageInfo::Make(scene.width, scene.height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+    Editor& editor = state.editor;
+    const Settings& settings = editor.settings;
+    const int quality = editor.playing ? settings.quality_playing : settings.quality;
+    const int width = std::max(1, editor.scene.width / quality), height = std::max(1, editor.scene.height / quality);
+    const bool new_size = !state.preview || state.preview->width() != width || state.preview->height() != height;
+    if (new_size) {
+        const SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
         // With 4 samples per pixel the graphics card makes the smooth edges. That is five times faster on the map.
         for (const int samples : {4, 0}) {
             state.preview = SkSurfaces::RenderTarget(state.skia_context.get(), skgpu::Budgeted::kYes, info, samples,
@@ -58,7 +79,25 @@ ImTextureID draw_picture(AppState& state) {
         }
         if (!state.preview) return {};  // too big for the graphics card
     }
-    draw_scene(*state.preview->getCanvas(), state.editor.assets, state.editor.scene, state.editor.frame);
+    // The last picture is still good if nothing has changed, or if the next one is not due yet.
+    const Drawn now{editor.frame, editor.scene.look_through.camera, editor.scene.look_through.free, settings.view, editor.assets.world, editor.assets.pictures};
+    const double time = ImGui::GetTime();
+    const bool is_due = !editor.playing || settings.frames_per_second == 0 || time - state.drawn_at >= 0.999 / settings.frames_per_second;
+    if (new_size || (is_due && (now != state.drawn || editor.scene != state.drawn_scene))) {
+        const auto start = std::chrono::steady_clock::now();
+        SkCanvas& canvas = *state.preview->getCanvas();
+        canvas.save();
+        canvas.scale(static_cast<float>(width) / static_cast<float>(editor.scene.width), static_cast<float>(height) / static_cast<float>(editor.scene.height));
+        if (settings.view == animation::ViewOptions{}) draw_scene(canvas, editor.assets, editor.scene, editor.frame);
+        else draw_scene(canvas, editor.assets, animation::leave_out(editor.scene, settings.view), editor.frame);
+        canvas.restore();
+        state.skia_context->flushAndSubmit(state.preview.get());
+        const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        editor.picture_time = editor.picture_time == 0 ? took : editor.picture_time * 0.9 + took * 0.1;
+        state.drawn = now;
+        if (editor.scene != state.drawn_scene) state.drawn_scene = editor.scene;
+        state.drawn_at = time;
+    }
 
     // Finish drawing, then ask for the OpenGL texture behind the surface.
     const GrBackendTexture texture =
@@ -131,6 +170,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int, char**) {
     if (char* folder = SDL_GetPrefPath(nullptr, "WarEraAnimator")) {
         state->editor.data_folder = folder;
         SDL_free(folder);
+        state->editor.settings = state->editor.saved_settings = read_settings(state->editor.data_folder / "settings.json");
+        state->editor.autosave.start(state->editor.data_folder / "autosave");
     }
 
     // ImGui on the same OpenGL context
@@ -175,6 +216,11 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     update_world(state.editor);
     update_pictures(state.editor);
     update_editor(state.editor, ImGui::GetIO().DeltaTime);
+    state.editor.autosave.update(state.editor.scene, state.editor.saved_scene, state.editor.project_file, ImGui::GetTime());
+    if (state.editor.settings != state.editor.saved_settings && !ImGui::IsAnyItemActive() && !state.editor.data_folder.empty()) {
+        state.editor.saved_settings = state.editor.settings;
+        write_settings(state.editor.settings, state.editor.data_folder / "settings.json");
+    }
     update_sounds(state.editor);
     show_timeline(state.editor);
     show_objects(state.editor);
@@ -203,6 +249,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 void SDL_AppQuit(void* appstate, SDL_AppResult) {
     auto* state = static_cast<AppState*>(appstate);
     if (!state) return;
+    state->editor.autosave.end();
     warera::ApiClient::stop_all();  // or closing would wait for a slow download
     if (state->imgui_ready) {
         ImGui_ImplOpenGL3_Shutdown();

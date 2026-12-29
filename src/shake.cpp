@@ -35,7 +35,7 @@ SkVector shake_at(const Scene& scene, double frame) {
     };
     for (const Object& object : scene.objects) {
         const double since = (frame - object.start) / rate;
-        if (object.shape != animation::Shape::unit || object.unit != "Explosion" || since < 0 || since >= 1 || !scene.on_board(object)) continue;
+        if (object.shape != animation::Shape::unit || object.unit != "Explosion" || object.hidden || since < 0 || since >= 1 || !scene.on_board(object)) continue;
         const SkMatrix ground = on_the_ground(scene, object, frame);
         const float size = object.width * ground.mapVector(1, 0).length() * object_size(scene, object, frame) * on_picture().getScaleX();
         add(since, size, on_picture().mapPoint(ground.mapPoint({0, 0})));

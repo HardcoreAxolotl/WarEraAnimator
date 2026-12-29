@@ -899,7 +899,7 @@ std::shared_ptr<const March> march_of(const Group& group, const Body& body, cons
     plan.country.clear();
     plan.color = {};
     plan.start = plan.end = plan.target = plan.losses = plan.fight_start = plan.fight_end = 0;
-    plan.trails = plan.flags = plan.route = false;
+    plan.trails = plan.flags = plan.route = plan.numbers = plan.hidden = plan.locked = false;
     {
         const std::scoped_lock lock(mutex);
         const auto found = std::ranges::find_if(known, [&](const Known& one) { return one.group == plan && one.body == body && one.ground == ground && one.route == route; });

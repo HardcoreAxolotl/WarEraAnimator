@@ -4,7 +4,9 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "editor/editor.hpp"
@@ -20,27 +22,8 @@ using animation::Value;
 
 namespace {
 
-// Dragging moves the object. If its position has keys, that sets a key on this frame.
-void drag_object(Editor& editor, Object& object, SkVector moved) {
-    // The position is measured in the coordinates of the parent or the map.
-    const std::optional<SkMatrix> to_parent = parent_matrix(editor.scene, object, editor.frame).invert();
-    if (!to_parent) return;
-    moved = to_parent->mapVector(moved.x(), moved.y());
-
-    Track& position = object.track(Property::position);
-    Value value = position.at(editor.whole_frame());
-    value[0] += moved.x();
-    value[1] += moved.y();
-    position.set(editor.whole_frame(), value);
-}
-
-SkPoint to_map(const Editor& editor, SkPoint point) {
-    const std::optional<SkMatrix> inverse = map_matrix(editor.scene, editor.frame).invert();
-    return inverse ? inverse->mapPoint(point) : SkPoint{};
-}
-
 std::string region_at(const Editor& editor, SkPoint point) {
-    const int index = editor.assets.world->region_at(to_map(editor, point));
+    const int index = editor.assets.world->region_at(map_place(editor, point));
     return index < 0 ? "" : editor.assets.world->regions[static_cast<std::size_t>(index)].id;
 }
 
@@ -56,8 +39,8 @@ void steer_camera(Editor& editor, SkPoint point, float scale) {
         camera.x += x / before - x / camera.zoom;
         camera.y += y / before - y / camera.zoom;
         editor.last_scroll = ImGui::GetTime();
-    } else if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f)) {
-        const ImVec2 moved = ImGui::GetMouseDragDelta(ImGuiMouseButton_Right, 0.0f);
+    } else if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {  // less is a click, for the menu
+        const ImVec2 moved = ImGui::GetMouseDragDelta(ImGuiMouseButton_Right);
         if (moved.x == 0.0f && moved.y == 0.0f) return;
         ImGui::ResetMouseDragDelta(ImGuiMouseButton_Right);
         camera.x -= moved.x / scale / camera.zoom;
@@ -65,31 +48,76 @@ void steer_camera(Editor& editor, SkPoint point, float scale) {
     } else {
         return;
     }
-    move_camera(editor, camera.x, camera.y, camera.zoom);
+    if (editor.free_view) editor.free_view = camera;
+    else move_camera(editor, camera.x, camera.y, camera.zoom);
+}
+
+std::string owner_of(const Editor& editor, const std::string& region) {
+    const int index = editor.assets.world->region_index(region);
+    return index < 0 ? "" : owner_now(editor, index);
+}
+
+// Ctrl+click: more things, more regions, or with Shift whole countries.
+void select_more(Editor& editor, SkPoint point, bool has_map) {
+    int chosen = object_at(editor.assets.typeface, editor.scene, editor.frame, point);
+    if (chosen == 0) chosen = group_at(editor.assets, editor.scene, editor.frame, point);
+    if (chosen != 0) {
+        editor.toggle(chosen);
+    } else if (const std::string region = has_map ? region_at(editor, point) : ""; !region.empty()) {
+        editor.select(0);
+        const std::string owner = owner_of(editor, region);
+        editor.map_choice.toggle({owner, ImGui::GetIO().KeyShift && !owner.empty() ? "" : region});
+    }
+}
+
+// Everything whose middle is in the box. Regions only if there is nothing else.
+void select_box(Editor& editor, const SkRect& box, bool has_map) {
+    std::set<int> ids = editor.selection();
+    const std::size_t before = ids.size();
+    const auto look_at = [&](const auto& thing) {
+        if (thing.locked || !thing.exists_at(editor.frame)) return;
+        const SkRect place = box_of(editor, thing.id);
+        if (!place.isEmpty() && box.contains(place.centerX(), place.centerY())) ids.insert(thing.id);
+    };
+    for (const Object& object : editor.scene.objects) look_at(object);
+    for (const animation::Group& group : editor.scene.groups) look_at(group);
+    if (ids.size() > before) {
+        editor.select_all({ids.begin(), ids.end()});
+        return;
+    }
+    if (!has_map) return;
+    const SkMatrix matrix = map_matrix(editor.scene, editor.frame);
+    for (const warera::Region& region : editor.assets.world->regions) {
+        const SkPoint middle = matrix.mapPoint(region.label);
+        if (!box.contains(middle.x(), middle.y())) continue;
+        editor.select(0);
+        editor.map_choice.add({owner_of(editor, region.id), region.id});
+    }
 }
 
 }  // namespace
 
-// The outline of the selected country or region.
+// The outlines of the selected countries and regions. The main one is the brightest.
 static void draw_map_choice(const Editor& editor, ImVec2 corner, float scale) {
     const warera::World& world = *editor.assets.world;
-    const animation::MapLayer& map = editor.scene.map;
-    std::vector<bool> inside;
-    for (const warera::Region& region : world.regions) {
-        inside.push_back(editor.map_choice.region.empty() ? map.owner_at(region.id, region.owner, editor.frame) == *editor.map_choice.country
-                                                          : region.id == editor.map_choice.region);
+    const std::vector<MapPick> picks = editor.map_choice.all();
+    std::vector<int> inside(world.regions.size(), -1);  // which pick
+    for (int i = 0; i < static_cast<int>(picks.size()); ++i) {
+        for (std::size_t region = 0; region < inside.size(); ++region) if (is_picked(editor, picks[static_cast<std::size_t>(i)], static_cast<int>(region))) inside[region] = i;
     }
+    const int main = static_cast<int>(picks.size()) - 1;
     ImDrawList& draw = *ImGui::GetWindowDrawList();
     draw.PushClipRect(corner, ImVec2(corner.x + static_cast<float>(editor.scene.width) * scale, corner.y + static_cast<float>(editor.scene.height) * scale), true);
     const SkMatrix matrix = map_matrix(editor.scene, editor.frame);
     for (const warera::Border& border : world.level_for(editor.scene.camera_at(editor.frame).zoom).borders) {
-        const bool a = inside[static_cast<std::size_t>(border.a)], b = border.b >= 0 && inside[static_cast<std::size_t>(border.b)];
+        const int a = inside[static_cast<std::size_t>(border.a)], b = border.b >= 0 ? inside[static_cast<std::size_t>(border.b)] : -1;
         if (a == b) continue;
         for (const SkPoint& map_point : border.points) {
             const SkPoint place = matrix.mapPoint(map_point);
             draw.PathLineTo(ImVec2(corner.x + place.x() * scale, corner.y + place.y() * scale));
         }
-        draw.PathStroke(IM_COL32(255, 255, 255, 255), 2.0f);
+        const bool bright = a == main || b == main;
+        draw.PathStroke(bright ? IM_COL32(255, 255, 255, 255) : IM_COL32(120, 200, 255, 255), 2.0f);
     }
     draw.PopClipRect();
 }
@@ -114,6 +142,12 @@ static void show_missing_map(Editor& editor, ImVec2 corner, ImVec2 size) {
     if (ui::main_button("Pull the map now", ImVec2(ImGui::GetFontSize() * 10, 0))) pull_world(editor);
 }
 
+static bool is_locked(Editor& editor) {
+    const Object* object = editor.object();
+    const animation::Group* group = editor.group();
+    return object ? object->locked : group && group->locked;
+}
+
 void show_preview(Editor& editor, ImTextureID picture) {
     ImGui::Begin("Preview");
     ImGui::Checkbox("Guides", &editor.show_guides);
@@ -123,12 +157,28 @@ void show_preview(Editor& editor, ImTextureID picture) {
         ImGui::SameLine();
         if (ImGui::Checkbox(("Look through " + camera->name).c_str(), &editor.looks_through_selected)) editor.go_to(editor.frame);
         ImGui::SetItemTooltip("Otherwise you see the film, with the camera it uses at this frame");
+    } else if (editor.free_view) {
+        ImGui::SameLine(0, 20);
+        if (ImGui::Button("Back to the film's camera")) editor.free_view.reset();
+        ImGui::SetItemTooltip("You are looking around. The film does not change");
+        ImGui::SameLine();
+        if (ImGui::Button("Move the camera here")) {
+            const animation::Camera here = *editor.free_view;
+            editor.free_view.reset();
+            editor.scene.look_through = {};
+            move_camera(editor, here.x, here.y, here.zoom);
+        }
+        ImGui::SetItemTooltip("The film's camera looks from here at this frame");
     } else if (const Object* live = editor.scene.live_camera(editor.frame)) {
         ImGui::SameLine(0, 20);
         ImGui::TextDisabled("Camera: %s", live->name.c_str());
     }
     ImGui::SameLine();
-    ui::help("Click: select. Drag: move.\nScroll: zoom the camera. Drag with the right button: move the camera.\nClick a country once for all of it, and again, or double-click, for one region.");
+    ui::help("Click: select. Drag: move. Right-click: everything you can do with it.\nScroll: zoom the camera. Drag with the right button: move the camera.\nClick a country once for all of it, and again, or double-click, for one region.\nCtrl+click selects more, and Ctrl+drag draws a box.");
+    if (editor.settings.show_meter) {
+        ImGui::SameLine(0, 20);
+        ImGui::TextDisabled("%.1f ms a picture", editor.picture_time);
+    }
     const ImVec2 space = ImGui::GetContentRegionAvail();
     const float scale = std::max(0.01f, std::min(space.x / editor.scene.width, space.y / editor.scene.height));
     const ImVec2 size(editor.scene.width * scale, editor.scene.height * scale);
@@ -147,23 +197,28 @@ void show_preview(Editor& editor, ImTextureID picture) {
     const bool painting = has_map && editor.world_window.paint;
     if (has_map) steer_camera(editor, point, scale);
 
+    editor.mouse = ImGui::IsItemHovered() ? std::optional(point) : std::nullopt;
+    if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Right] < std::pow(ImGui::GetIO().MouseDragThreshold, 2.0f)) {
+        open_right_click(editor, point);
+    }
+
     // First the things of the selected group, which lie on top of everything.
     const bool clicked = ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
     const bool placed = clicked && place_click(editor, point);
-    const bool busy = placed || (!painting && (drag_handles(editor, corner, scale) || drag_path(editor, corner, scale)));
+    const bool busy = placed || (!painting && !is_locked(editor) && (drag_handles(editor, corner, scale) || drag_path(editor, corner, scale)));
     if (placed) editor.go_to(editor.frame);
-    if (clicked && !busy) {
+    if (clicked && !busy && !painting && ImGui::GetIO().KeyCtrl) {
+        editor.go_to(editor.frame);
+        editor.box_from = point;  // a click or a box: see when the button is up again
+    } else if (clicked && !busy) {
         editor.go_to(editor.frame);
         int chosen = painting ? 0 : object_at(editor.assets.typeface, editor.scene, editor.frame, point);
         if (chosen == 0 && !painting) chosen = group_at(editor.assets, editor.scene, editor.frame, point);
-        editor.select(chosen);
+        editor.select_after = chosen != 0 && editor.selection().size() > 1 && editor.selection().contains(chosen) ? chosen : 0;
+        if (editor.select_after == 0) editor.select(chosen);
         if (has_map && !painting && chosen == 0) {
             const std::string region = region_at(editor, point);
-            std::string owner;
-            if (const int index = editor.assets.world->region_index(region); index >= 0) {
-                owner = editor.scene.map.owner_at(region, editor.assets.world->regions[static_cast<std::size_t>(index)].owner, editor.frame);
-            }
-            editor.map_choice.click(region, owner, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+            editor.map_choice.click(region, owner_of(editor, region), ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
         }
         if (chosen != 0 || editor.map_choice.country) show_tab("Inspector");
     }
@@ -179,11 +234,38 @@ void show_preview(Editor& editor, ImTextureID picture) {
     }
 
     Object* object = editor.object();
-    // The threshold keeps a plain click from nudging the object or adding a key.
-    if (object && object->shape != animation::Shape::camera && !painting && !busy && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+    if (editor.box_from) {
+        const ImVec2 far = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left);
+        const bool is_box = far.x != 0 || far.y != 0;
+        SkRect box = SkRect::MakeLTRB(editor.box_from->x(), editor.box_from->y(), point.x(), point.y());
+        box.sort();
+        if (is_box) {
+            const ImVec2 a(corner.x + box.left() * scale, corner.y + box.top() * scale), b(corner.x + box.right() * scale, corner.y + box.bottom() * scale);
+            ImGui::GetWindowDrawList()->AddRectFilled(a, b, IM_COL32(120, 200, 255, 40));
+            ImGui::GetWindowDrawList()->AddRect(a, b, IM_COL32(120, 200, 255, 255));
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            if (is_box) select_box(editor, box, has_map);
+            else select_more(editor, *editor.box_from, has_map);
+            editor.box_from.reset();
+            show_tab("Inspector");
+        }
+        object = editor.object();
+    } else if (!painting && !busy && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+        // The threshold of IsMouseDragging keeps a plain click from nudging the object or adding a key.
         const ImVec2 total = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left);
         ImGui::ResetMouseDragDelta(ImGuiMouseButton_Left);
-        drag_object(editor, *object, {total.x / scale, total.y / scale});
+        std::set<int> moved = editor.selection();
+        std::erase_if(moved, [&](int id) {
+            const Object* one = editor.scene.find(id);
+            return one ? one->locked : editor.scene.find_group(id)->locked;
+        });
+        move_things(editor, moved, {total.x / scale, total.y / scale}, false);
+        editor.select_after = 0;
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (const int only = std::exchange(editor.select_after, 0); only != 0) editor.select(only);
+        object = editor.object();
     }
 
     if (has_map && editor.show_guides && editor.map_choice.country) draw_map_choice(editor, corner, scale);
@@ -229,8 +311,12 @@ void show_preview(Editor& editor, ImTextureID picture) {
     if (has_map) draw_cameras(editor, corner, scale);
     draw_paths(editor, corner, scale);
     draw_handles(editor, corner, scale);
+    for (const int id : editor.others) {
+        const SkRect box = editor.show_guides ? box_of(editor, id) : SkRect::MakeEmpty();
+        if (!box.isEmpty()) ImGui::GetWindowDrawList()->AddRect(ImVec2(corner.x + box.left() * scale, corner.y + box.top() * scale), ImVec2(corner.x + box.right() * scale, corner.y + box.bottom() * scale), IM_COL32(120, 200, 255, 200), 0, 1.5f);
+    }
     ImGui::GetWindowDrawList()->PopClipRect();
+    show_right_click(editor);
     show_missing_map(editor, corner, size);
-    if (ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) editor.removes_selected = true;
     ImGui::End();
 }

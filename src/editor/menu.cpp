@@ -3,14 +3,18 @@
 #include <imgui_internal.h>  // bars at the edges of the window
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "animation/project.hpp"
+#include "editor/commands.hpp"
 #include "editor/editor.hpp"
+#include "editor/hotkeys.hpp"
 #include "editor/ui.hpp"
 
 namespace {
@@ -72,13 +76,28 @@ void use_answer(Editor& editor) {
         editor.message = "Not exported: the pictures of the players are still being loaded. Try again in a moment.";
     } else {
         if (path.extension() != ".mp4") path += ".mp4";
-        editor.exporter.start(editor.scene, editor.assets, path);
+        const animation::Scene& film = editor.scene;
+        editor.exporter.start(editor.settings.view_in_film ? animation::leave_out(film, editor.settings.view) : film, editor.assets, path);
     }
 }
 
-void save(Editor& editor) {
-    if (editor.project_file.empty()) ask_file(editor, FileAction::save);
-    else save_project_as(editor, editor.project_file);
+void open_lost_project(Editor& editor) {
+    const Autosave::Lost lost = editor.autosave.lost.front();
+    const std::vector<std::string> recent = editor.settings.recent;
+    open_project(editor, lost.file);
+    editor.settings.recent = recent;  // not the file of the autosave
+    if (editor.project_file != lost.file) {  // it could not be read
+        editor.autosave.lost.erase(editor.autosave.lost.begin());
+        return;
+    }
+    editor.autosave.take(0);
+    editor.project_file = lost.project;
+    editor.saved_scene = {};  // it still has to be saved
+    try {
+        if (!lost.project.empty()) editor.saved_scene = animation::load_project(lost.project);
+    } catch (const std::exception&) {  // it is gone, and then this is all there is
+    }
+    editor.message = "This is what was not saved. Save it to keep it";
 }
 
 void show_quit_question(Editor& editor) {
@@ -95,6 +114,48 @@ void show_quit_question(Editor& editor) {
         if (ui::main_button("Keep working")) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
+}
+
+// Opening another project forgets the changes of this one, also for undo.
+void show_open_question(Editor& editor) {
+    if (!editor.wants_to_open.empty()) ImGui::OpenPopup("Open another project?");
+    if (!ImGui::BeginPopupModal("Open another project?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::TextUnformatted("The project has changes that are not saved.");
+    ImGui::Spacing();
+    const bool open = ImGui::Button("Open without saving");
+    ImGui::SameLine();
+    const bool stay = ui::main_button("Keep working");
+    if (open) open_project(editor, editor.wants_to_open);
+    if (open || stay) {
+        editor.wants_to_open.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+// Projects of an editor that was killed or crashed.
+void show_lost_projects(Editor& editor) {
+    if (editor.autosave.lost.empty()) return;
+    ImGui::OpenPopup("Open what was not saved?");
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("Open what was not saved?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const Autosave::Lost& lost = editor.autosave.lost.front();
+    const std::string name = lost.project.empty() ? "a project without a name" : lost.project.filename().string();
+    const auto age = std::chrono::duration_cast<std::chrono::minutes>(std::filesystem::file_time_type::clock::now() - lost.time).count();
+    ImGui::TextUnformatted("The editor was closed before everything was saved.");
+    ImGui::Text("This is %s, from %s ago.", name.c_str(),
+                (age < 120 ? std::to_string(age) + " minutes" : age < 48 * 60 ? std::to_string(age / 60) + " hours" : std::to_string(age / 60 / 24) + " days").c_str());
+    ImGui::Spacing();
+    if (ui::main_button("Open it")) {
+        open_lost_project(editor);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Throw it away")) {
+        editor.autosave.remove(0);
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 constexpr ImGuiWindowFlags bar_flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
@@ -141,6 +202,25 @@ void ask_image(Editor& editor, int object) {
 
 void ask_sound(Editor& editor) { ask_file(editor, FileAction::sound); }
 
+void ask_open(Editor& editor) { ask_file(editor, FileAction::open); }
+void ask_save_as(Editor& editor) { ask_file(editor, FileAction::save); }
+void ask_export(Editor& editor) { ask_file(editor, FileAction::export_video); }
+
+void save_project(Editor& editor) {
+    if (editor.project_file.empty()) ask_save_as(editor);
+    else save_project_as(editor, editor.project_file);
+}
+
+void new_project(Editor& editor) {  // Ctrl+Z brings the old one back
+    editor.scene = {};
+    editor.world_window.wants_map = true;
+    editor.project_file.clear();
+    editor.free_view.reset();
+    editor.select(0);
+    editor.forget_selection();
+    editor.go_to(0);
+}
+
 void open_project(Editor& editor, const std::filesystem::path& file) {
     try {
         editor.scene = animation::load_project(file);
@@ -151,6 +231,8 @@ void open_project(Editor& editor, const std::filesystem::path& file) {
         editor.sounds.errors.clear();
         editor.select(0);
         editor.map_choice = {};
+        editor.free_view.reset();
+        editor.settings.opened(std::filesystem::absolute(file).string());
         editor.forget_selection();
         editor.go_to(0);
         editor.message = "Opened " + file.string();
@@ -164,6 +246,7 @@ void save_project_as(Editor& editor, const std::filesystem::path& file) {
         animation::save_project(editor.scene, file);
         editor.saved_scene = editor.scene;
         editor.project_file = file;
+        editor.settings.opened(std::filesystem::absolute(file).string());
         editor.message = "Saved " + file.string();
     } catch (const std::exception& error) {
         editor.message = "Not saved: " + std::string(error.what());
@@ -173,36 +256,37 @@ void save_project_as(Editor& editor, const std::filesystem::path& file) {
 void show_menu(Editor& editor) {
     use_answer(editor);
 
-    bool open_file = ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O);
-    bool save_file = ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S);
-    bool save_new_file = ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S);
-
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("Project")) {
-            if (ImGui::MenuItem("New")) {  // Ctrl+Z brings the old one back
-                editor.scene = {};
-                editor.world_window.wants_map = true;
-                editor.project_file.clear();
-                editor.select(0);
-                editor.forget_selection();
-                editor.go_to(0);
+            command_item(editor, "new");
+            command_item(editor, "open");
+            if (ImGui::BeginMenu("Open recent", !editor.settings.recent.empty())) {
+                std::string chosen;
+                for (const std::string& file : editor.settings.recent) {
+                    ImGui::PushID(file.c_str());
+                    if (ImGui::MenuItem(std::filesystem::path(file).stem().string().c_str())) chosen = file;
+                    ImGui::SetItemTooltip("%s", file.c_str());
+                    ImGui::PopID();
+                }
+                if (!chosen.empty()) {
+                    if (editor.scene == editor.saved_scene) open_project(editor, chosen);
+                    else editor.wants_to_open = chosen;
+                }
+                ImGui::EndMenu();
             }
-            open_file |= ImGui::MenuItem("Open...", "Ctrl+O");
-            save_file |= ImGui::MenuItem("Save", "Ctrl+S");
-            save_new_file |= ImGui::MenuItem("Save as...", "Ctrl+Shift+S");
+            command_item(editor, "save");
+            command_item(editor, "save_as");
             ImGui::Separator();
-            if (ImGui::MenuItem("Export MP4...", nullptr, false, !editor.exporter.running())) {
-                ask_file(editor, FileAction::export_video);
-            }
+            command_item(editor, "export");
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit")) {
-            const bool chosen = editor.object() || editor.group();
-            if (ImGui::MenuItem("Undo", "Ctrl+Z")) undo(editor);
-            if (ImGui::MenuItem("Redo", "Ctrl+Shift+Z")) redo(editor);
+            command_item(editor, "undo");
+            command_item(editor, "redo");
             ImGui::Separator();
-            if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, chosen)) duplicate_selected(editor);
-            if (ImGui::MenuItem("Delete", "Del", false, chosen)) remove_selected(editor);
+            for (const char* id : {"cut", "copy", "paste", "duplicate", "delete"}) command_item(editor, id);
+            ImGui::Separator();
+            for (const char* id : {"select_all", "select_none", "hide", "lock"}) command_item(editor, id);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Film")) {
@@ -212,6 +296,8 @@ void show_menu(Editor& editor) {
         }
 
         if (ImGui::BeginMenu("View")) {
+            for (const char* id : {"focus", "world_view", "film_view", "guides"}) command_item(editor, id);
+            ImGui::Separator();
             if (ImGui::MenuItem("Bigger text", nullptr, false, ui::size() < 2.0f)) ui::set_size(ui::size() + 0.1f);
             if (ImGui::MenuItem("Smaller text", nullptr, false, ui::size() > 0.8f)) ui::set_size(ui::size() - 0.1f);
             if (ImGui::MenuItem("Normal text")) ui::set_size(1.0f);
@@ -224,9 +310,9 @@ void show_menu(Editor& editor) {
         ImGui::EndMainMenuBar();
     }
 
-    if (open_file) ask_file(editor, FileAction::open);
-    if (save_file) save(editor);
-    if (save_new_file) ask_file(editor, FileAction::save);
+    show_search(editor);
+    show_open_question(editor);
+    show_lost_projects(editor);
     show_quit_question(editor);
 }
 
@@ -235,17 +321,18 @@ void show_toolbar(Editor& editor) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetStyle().WindowPadding.x, ImGui::GetStyle().WindowPadding.y * 0.6f));
     if (ImGui::BeginViewportSideBar("##toolbar", ImGui::GetMainViewport(), ImGuiDir_Up, height, bar_flags)) {
         const float gap = ImGui::GetFontSize() * 1.5f;
+        const auto show_key = [&](const char* id) { ImGui::SetItemTooltip("%s", key_text(key_of(editor, command(id))).c_str()); };
         show_add_button(editor, {ImGui::GetFontSize() * 6, 0});
         ImGui::SetItemTooltip("Units, battles, text, pictures, sounds, players, paths and cameras");
         ImGui::SameLine(0, gap);
         if (ImGui::Button("Undo")) undo(editor);
-        ImGui::SetItemTooltip("Ctrl+Z");
+        show_key("undo");
         ImGui::SameLine();
         if (ImGui::Button("Redo")) redo(editor);
-        ImGui::SetItemTooltip("Ctrl+Shift+Z");
+        show_key("redo");
         ImGui::SameLine(0, gap);
-        if (ImGui::Button("Save")) save(editor);
-        ImGui::SetItemTooltip("Ctrl+S");
+        if (ImGui::Button("Save")) save_project(editor);
+        show_key("save");
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         const std::string name = editor.project_file.empty() ? "New project" : editor.project_file.stem().string();
@@ -275,7 +362,7 @@ void show_status(Editor& editor) {
     if (ImGui::BeginViewportSideBar("##status", ImGui::GetMainViewport(), ImGuiDir_Down, height, bar_flags)) {
         ImGui::TextUnformatted(editor.message.empty() ? "Ready" : editor.message.c_str());
         const std::string film = std::to_string(editor.scene.width) + " x " + std::to_string(editor.scene.height) + ",  " +
-                                 std::to_string(std::lround(editor.scene.frames_per_second)) + " frames per second,  F1 for help";
+                                 std::to_string(std::lround(editor.scene.frames_per_second)) + " frames per second,  " + key_text(key_of(editor, command("search"))) + " to search";
         to_the_right(ImGui::CalcTextSize(film.c_str()).x);
         ImGui::TextDisabled("%s", film.c_str());
     }
@@ -285,7 +372,7 @@ void show_status(Editor& editor) {
 
 void show_controls(Editor& editor) {
     if (!editor.controls_open) return;
-    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 36, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 38, ImGui::GetMainViewport()->WorkSize.y * 0.85f), ImGuiCond_Appearing);
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (ImGui::Begin("Help", &editor.controls_open, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse)) {
         const auto table = [](const char* title, std::initializer_list<std::pair<const char*, const char*>> lines) {
@@ -306,31 +393,28 @@ void show_controls(Editor& editor) {
         };
         table("In the preview", {{"Click", "Select a thing, or a whole country"},
                                  {"Click again, or double-click", "Select one region of the country"},
-                                 {"Drag", "Move the selected thing"},
+                                 {"Ctrl+click", "Select more things, or more regions. With Shift: whole countries"},
+                                 {"Ctrl+drag", "Draw a box around what you want to select"},
+                                 {"Right-click", "Everything you can do with it, or there"},
+                                 {"Drag", "Move what is selected"},
                                  {"Scroll", "Zoom the camera"},
                                  {"Drag with the right button", "Move the camera"},
                                  {"Double-click a path", "Add a point. Ctrl+click removes one"}});
-        table("Keys", {{"Space", "Play or pause"},
-                       {"Left, Right", "One frame back or further. With Shift, ten"},
-                       {"Ctrl+Left, Ctrl+Right", "To the key before or after this frame"},
-                       {"Home, End", "To the start or the end"},
-                       {"Ctrl+Z, Ctrl+Shift+Z", "Undo, redo"},
-                       {"Ctrl+D", "Duplicate what is selected"},
-                       {"Delete", "Remove what is selected. In the timeline: the selected keys"},
-                       {"Escape", "Stop placing things"},
-                       {"Ctrl+S, Ctrl+O", "Save, open"}});
+        table("A war in two clicks", {{"1. Ctrl+click", "Select a region of each country"},
+                                      {"2. Right-click one", "And choose who attacks it"}});
         table("In the timeline", {{"Drag a key or a bar", "Moves it. It jumps to other keys and to the red line; hold Alt to stop that"},
                                   {"Escape while dragging", "Puts it back"},
                                   {"Shift+click, Ctrl+click", "Select more keys, or draw a box around them"},
                                   {"Double-click a row", "Add a key there"},
-                                  {"Ctrl+C, Ctrl+V", "Copy keys, and put them at the red line"},
                                   {"Alt+Left, Alt+Right", "Move the selected keys by one frame"},
                                   {"Ctrl+scroll", "Zoom. Drag with the middle button, or Shift+scroll, to move"},
-                                  {"F", "Show the whole film"}});
+                                  {"Copy, paste, delete, select all", "Work on the keys while the timeline is active"},
+                                  {"Look at what is selected", "Shows the whole film here"}});
         table("How to animate", {{"1. Add", "Put something on the board or on the screen"},
                                  {"2. Go to a frame", "Drag the red line in the timeline"},
                                  {"3. Click a diamond", "In the Inspector: it adds a key"},
                                  {"4. Go on and move it", "The next key is made by itself"}});
+        show_hotkey_help(editor);
     }
     ImGui::End();
 }

@@ -14,7 +14,7 @@ namespace {
 
 using json = nlohmann::ordered_json;  // keeps the version first and the file readable
 
-constexpr int current_version = 5;  // raise it when the format changes, and keep reading the old ones
+constexpr int current_version = 6;  // raise it when the format changes, and keep reading the old ones
 
 // Kinds are saved by name, so their order in the code can change.
 template <class Enum, class Names>
@@ -208,6 +208,8 @@ json write(const Object& object) {
     out["follows"] = object.follows;
     out["follow_delay"] = object.follow_delay;
     out["follow_side"] = object.follow_side;
+    if (object.hidden) out["hidden"] = true;
+    if (object.locked) out["locked"] = true;
     if (object.shape == Shape::image) out["image"] = object.image;
     if (object.shape == Shape::player) out["player"] = write(object.player);
     if (object.shape == Shape::battle) out["battle"] = write(object.battle);
@@ -256,6 +258,8 @@ Object read_object(const json& in) {
     object.follow_delay = in.value("follow_delay", 0);
     object.follow_side = in.value("follow_side", 0.0f);
     object.image = in.value("image", "");
+    object.hidden = in.value("hidden", false);  // new in version 6
+    object.locked = in.value("locked", false);
     if (in.contains("player")) object.player = read_player(in["player"]);
     if (in.contains("battle")) object.battle = read_battle(in["battle"]);
     if (in.contains("view")) object.view = read_track(in["view"]);
@@ -314,6 +318,8 @@ json write(const Group& group) {
              {"hit", group.hit},
              {"from_places", json::array()},
              {"to_places", json::array()}};
+    if (group.hidden) out["hidden"] = true;
+    if (group.locked) out["locked"] = true;
     for (const auto& [member, place] : group.from_places) out["from_places"].push_back({{"unit", member}, {"place", place}});
     for (const auto& [member, place] : group.to_places) out["to_places"].push_back({{"unit", member}, {"place", place}});
     return out;
@@ -353,6 +359,8 @@ Group read_group(const json& in) {
     in.at("losses").get_to(group.losses);
     group.numbers = in.value("numbers", false);  // new in version 5
     group.hit = in.value("hit", group.hit);
+    group.hidden = in.value("hidden", false);  // new in version 6
+    group.locked = in.value("locked", false);
     for (const json& one : in.at("from_places")) group.from_places[one.at("unit").get<int>()] = one.at("place").get<Value>();
     for (const json& one : in.at("to_places")) group.to_places[one.at("unit").get<int>()] = one.at("place").get<Value>();
     return group;

@@ -165,7 +165,9 @@ struct Object {
     // The object exists from "start" up to "end". An end below 0 means until the film ends.
     std::int32_t start = 0;
     std::int32_t end = -1;
-    bool exists_at(double frame) const { return frame >= start && (end < 0 || frame < end); }
+    bool hidden = false;  // not in the film at all, until it is shown again
+    bool locked = false;  // the mouse cannot select or move it in the preview
+    bool exists_at(double frame) const { return !hidden && frame >= start && (end < 0 || frame < end); }
 
     Shape shape = Shape::rectangle;
     std::string unit;  // which one, by its name in units.hpp
@@ -206,6 +208,7 @@ struct Camera {
     // In a track, the zoom is a logarithm: then zooming looks equally fast far away and close by.
     static Camera from(const Value& value);
     Value value() const;
+    bool operator==(const Camera&) const = default;
 };
 
 // Positions and sizes of objects on the map are measured in hundredths of a degree.
@@ -364,7 +367,9 @@ struct Group {
     float hit = 40000;     // about how much that is
     int losses = 0;  // how many of its own units are destroyed during the fight
 
-    bool exists_at(double frame) const { return frame >= start && (end < 0 || frame < end); }
+    bool hidden = false;  // not in the film at all, until it is shown again
+    bool locked = false;  // the mouse cannot select or move it in the preview
+    bool exists_at(double frame) const { return !hidden && frame >= start && (end < 0 || frame < end); }
     bool operator==(const Group&) const = default;
 };
 
@@ -382,6 +387,7 @@ struct CameraCut {
 // not count when two scenes are compared.
 struct LookThrough {
     int camera = 0;
+    std::optional<Camera> free;  // or from a place where there is no camera at all
     bool operator==(const LookThrough&) const { return true; }
 };
 

@@ -11,11 +11,14 @@
 #include <string>
 #include <vector>
 
+#include "animation/clipboard.hpp"
 #include "animation/history.hpp"
 #include "animation/scene.hpp"
 #include "animation/timing.hpp"
 #include "demo_scene.hpp"
+#include "editor/autosave.hpp"
 #include "editor/map_choice.hpp"
+#include "editor/settings.hpp"
 #include "export.hpp"
 #include "render.hpp"
 #include "task.hpp"
@@ -127,6 +130,14 @@ struct Pictures {
     std::map<std::string, std::string> errors;  // why one could not be loaded, by its name
 };
 
+// Where the right mouse button was clicked in the preview, for its menu.
+struct RightClick {
+    SkPoint point{};  // in the picture
+    std::string region;
+    std::vector<std::string> attackers;  // countries that were selected before the click
+    std::vector<std::string> countries;  // and those that are now
+};
+
 // What the mouse is doing in the timeline. See timeline.cpp.
 enum class TimelineDrag { none, pressed, frames, box, playhead, view };
 
@@ -150,6 +161,7 @@ struct Timeline {
     int select_after = 0;         // the object to select if this turns out to be a click
     std::optional<std::int32_t> snapped_to;
     double shown_frame = -1;      // to see if the playhead has moved
+    bool focused = false;         // the keyboard is for the timeline
 };
 
 // Everything the editor's windows share.
@@ -163,7 +175,16 @@ struct Editor {
     bool playing = true;
 
     int selected_object = 0;  // the id of an object or a group, or 0
+    std::set<int> others;     // more of them that are selected too. The Inspector shows selected_object
     MapChoice map_choice;     // what is selected on the map
+    animation::Clipboard clipboard;
+    std::string last_unit = "Tank";  // the kind that the hotkeys add
+    std::optional<SkPoint> add_at;   // where the next new thing goes, in the picture. Empty: the middle
+    std::optional<SkPoint> mouse;    // in the picture, if it is over the preview
+    std::optional<SkPoint> box_from; // a corner of the box that is being drawn with Ctrl
+    int select_after = 0;            // one of several selected things was pressed: select only it, unless it is dragged
+    RightClick right_click;
+    std::optional<animation::Camera> free_view;  // the preview looks from here, and the film does not change
     Placing placing = Placing::none;
     Handle handle;  // the one that is being dragged
     int speed_point = -1;       // the same for the speed graph
@@ -201,10 +222,16 @@ struct Editor {
     PlayersWindow players_window;
     SettingsWindow settings_window;
     Keys keys;
+    Settings settings, saved_settings;
+    Autosave autosave;
+    std::string changing_hotkey;  // the id of the command that waits for a new key
+    bool search_open = false;
+    double picture_time = 0;  // milliseconds for one picture of the preview
     bool settings_open = false;
     bool controls_open = false;  // the list of keys and mouse buttons
     double last_scroll = -10.0;  // when the mouse wheel last zoomed, in ImGui's time
 
+    std::string wants_to_open;  // a project, once the user has agreed to forget the changes
     bool asks_to_quit = false;
     bool quit = false;
 
@@ -212,7 +239,10 @@ struct Editor {
     animation::Group* group() { return scene.find_group(selected_object); }
     std::int32_t whole_frame() const;
     void go_to(double new_frame);  // also pauses
-    void select(int id);
+    void select(int id);  // only this one. 0: nothing
+    void select_all(const std::vector<int>& ids);  // the last one is the main one
+    void toggle(int id);  // adds it to what is selected, or takes it away
+    std::set<int> selection() const;
     void forget_selection();
 };
 
@@ -220,6 +250,11 @@ void update_editor(Editor& editor, float seconds);  // playing, keyboard shortcu
 
 void undo(Editor& editor);
 void redo(Editor& editor);
+void new_project(Editor& editor);
+void save_project(Editor& editor);
+void ask_open(Editor& editor);  // these open the system's file window
+void ask_save_as(Editor& editor);
+void ask_export(Editor& editor);
 void open_project(Editor& editor, const std::filesystem::path& file);
 void save_project_as(Editor& editor, const std::filesystem::path& file);
 
@@ -284,8 +319,46 @@ bool drag_handles(Editor& editor, ImVec2 corner, float scale);  // true if the m
 void draw_handles(Editor& editor, ImVec2 corner, float scale);
 
 void show_add_button(Editor& editor, ImVec2 size);  // with the menu of everything that can be added
+void show_add_menu(Editor& editor);
+// They go to `add_at` if it is set.
+void add_text(Editor& editor);
+void add_unit(Editor& editor, const units::UnitInfo& unit);
+void add_last_unit(Editor& editor);
+void add_last_group(Editor& editor);
+void add_path(Editor& editor);
+void add_battle(Editor& editor);
+
+// See actions.cpp. "Selected" is every selected object and group.
 void duplicate_selected(Editor& editor);
 void remove_selected(Editor& editor);
+void copy_selected(Editor& editor);
+void paste_copied(Editor& editor, std::optional<SkPoint> place);  // around this point of the picture
+void hide_selected(Editor& editor);  // or shows them again
+void lock_selected(Editor& editor);
+void set_times(Editor& editor, bool start);  // they appear, or disappear, at the playhead
+void select_everything(Editor& editor);
+void select_next(Editor& editor, int step);
+void move_in_list(Editor& editor, int step);  // 1: one step to the front, -1: one step back
+// By a distance in the picture. `whole`: with all its keys, and not only at this frame.
+void move_things(Editor& editor, const std::set<int>& ids, SkVector moved, bool whole);
+SkRect box_of(const Editor& editor, int id);  // in the picture. Empty if it is not there
+SkPoint map_place(const Editor& editor, SkPoint point);  // from the picture to the map
+void focus_selected(Editor& editor);
+void look_at_world(Editor& editor);
+
+// Regions are indexes into World::regions here. All of this happens at the playhead.
+std::string owner_now(const Editor& editor, int region);
+bool is_picked(const Editor& editor, const MapPick& pick, int region);
+std::vector<int> picked_regions(const Editor& editor);
+std::vector<std::string> picked_countries(const Editor& editor);
+std::string nearest_land(const Editor& editor, const std::string& country, int target);  // a region id
+void relate_now(Editor& editor, const std::string& a, const std::string& b, animation::Relation relation);
+void capture_now(Editor& editor, const std::vector<int>& regions, const std::string& owner);
+void attack_now(Editor& editor, const std::string& attacker, const std::vector<int>& regions);  // and wins
+
+void open_right_click(Editor& editor, SkPoint point);
+void show_right_click(Editor& editor);  // its menus
+void show_thing_menu(Editor& editor, bool title = true);   // the lines for the selected objects and groups
 void show_film(Editor& editor);  // size, speed and background
 void show_interface_size();
 void show_controls(Editor& editor);
@@ -295,6 +368,8 @@ void show_toolbar(Editor& editor);
 void show_status(Editor& editor);  // the line at the bottom
 void show_timeline(Editor& editor);
 bool cancel_timeline_drag(Editor& editor);       // puts everything back. False if nothing was dragged
+enum class TimelineCommand { copy, paste, remove, select_all, focus };
+bool timeline_command(Editor& editor, TimelineCommand command);  // false: it was not meant for the timeline
 void jump_to_key(Editor& editor, bool forward);  // of the selected object, or of everything
 void show_objects(Editor& editor);
 void show_inspector(Editor& editor);

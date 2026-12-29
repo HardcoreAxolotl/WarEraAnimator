@@ -48,7 +48,7 @@ void show_relations(Editor& editor, const std::string& country, Relation relatio
         if (ImGui::SmallButton(end)) ended = other.id;
         ImGui::SameLine();
         ui::color_dot(ImGui::ColorConvertFloat4ToU32({other.color.fR, other.color.fG, other.color.fB, 1}));
-        if (ImGui::Selectable(name_of(editor, other.id).c_str())) editor.map_choice = {other.id, ""};
+        if (ImGui::Selectable(name_of(editor, other.id).c_str())) editor.map_choice = {other.id, "", {}};
         ImGui::PopID();
     }
     if (count == 0) ImGui::TextDisabled("%s", nobody);
@@ -153,22 +153,6 @@ void show_country(Editor& editor, const std::string& id) {
     ui::hint("Click one of its regions, or double-click any region, to change only that one.");
 }
 
-// The attack comes from the nearest land of the attacker.
-std::string nearest_land(const Editor& editor, const std::string& country, int target) {
-    const warera::World& world = *editor.assets.world;
-    std::string best;
-    float closest = std::numeric_limits<float>::max();
-    const SkPoint goal = world.regions[static_cast<std::size_t>(target)].label;
-    for (const warera::Region& region : world.regions) {
-        if (editor.scene.map.owner_at(region.id, region.owner, editor.frame) != country) continue;
-        const float far = (region.label - goal).length();
-        if (far >= closest) continue;
-        closest = far;
-        best = region.id;
-    }
-    return best;
-}
-
 void show_region(Editor& editor, int index) {
     const warera::World& world = *editor.assets.world;
     const warera::Region& region = world.regions[static_cast<std::size_t>(index)];
@@ -180,7 +164,7 @@ void show_region(Editor& editor, int index) {
     ImGui::PopFont();
     if (!owner.empty()) {
         if (ui::wide_button(("Select all of " + name_of(editor, owner)).c_str())) {
-            editor.map_choice = {owner, ""};
+            editor.map_choice = {owner, "", {}};
             return;
         }
     }
@@ -240,6 +224,22 @@ void show_region(Editor& editor, int index) {
 }
 
 }  // namespace
+
+// The attack comes from the nearest land of the attacker.
+std::string nearest_land(const Editor& editor, const std::string& country, int target) {
+    const warera::World& world = *editor.assets.world;
+    std::string best;
+    float closest = std::numeric_limits<float>::max();
+    const SkPoint goal = world.regions[static_cast<std::size_t>(target)].label;
+    for (const warera::Region& region : world.regions) {
+        if (editor.scene.map.owner_at(region.id, region.owner, editor.frame) != country) continue;
+        const float far = (region.label - goal).length();
+        if (far >= closest) continue;
+        closest = far;
+        best = region.id;
+    }
+    return best;
+}
 
 void show_when(Editor& editor) {
     WorldWindow& window = editor.world_window;

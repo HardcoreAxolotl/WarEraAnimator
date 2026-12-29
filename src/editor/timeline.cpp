@@ -308,7 +308,9 @@ void move_selected(Editor& editor, int frames) {
 }
 
 void copy(Editor& editor) {
-    if (!editor.selected_keys.empty()) editor.timeline.copied = animation::copy_keys(editor.scene, editor.selected_keys);
+    if (editor.selected_keys.empty()) return;
+    editor.timeline.copied = animation::copy_keys(editor.scene, editor.selected_keys);
+    editor.clipboard = {};  // the last thing that was copied is the one to paste
 }
 
 void paste(Editor& editor) {
@@ -515,7 +517,7 @@ void show_names(Editor& editor, const std::vector<const Row*>& rows, ImVec2 corn
         const Row& row = *rows[i];
         const float top = corner.y + place.height * static_cast<float>(i), middle = top + place.height / 2, em = place.letter;
         const bool here = over && mouse.y >= top && mouse.y < top + place.height;
-        const bool chosen = row.id != 0 && row.id == editor.selected_object && !row.is_child;
+        const bool chosen = row.id != 0 && (row.id == editor.selected_object || editor.others.contains(row.id)) && !row.is_child;
         draw.AddRectFilled({corner.x, top + 1}, {corner.x + width, top + place.height}, chosen ? ImGui::GetColorU32(ImGuiCol_Header) : here && row.id ? ImGui::GetColorU32(ImGuiCol_HeaderHovered) : row.is_child ? row_back : object_back);
         const bool on_arrow = here && row.can_open && mouse.x < corner.x + em * 1.5f;
         if (row.can_open) {
@@ -815,15 +817,6 @@ void use_keyboard(Editor& editor) {
     for (const bool forward : {false, true}) {
         if (io.KeyAlt && !editor.timeline.selected.empty() && ImGui::IsKeyPressed(forward ? ImGuiKey_RightArrow : ImGuiKey_LeftArrow)) move_selected(editor, (forward ? 1 : -1) * (io.KeyShift ? 10 : 1));
     }
-    if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) return;
-    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) delete_selected(editor);
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) copy(editor);
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) paste(editor);
-    if (ImGui::IsKeyPressed(ImGuiKey_F, false) && !io.KeyCtrl) editor.timeline.view.whole_film = true;
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A)) {
-        for (const Row& row : all_rows(editor)) if (row.shown && row.track) for (const Mark& mark : row.marks) editor.timeline.selected.insert(mark.frames.front());
-    }
-    tell_selection(editor);
 }
 
 void use_wheel(Editor& editor, float left, float right) {
@@ -856,12 +849,35 @@ void jump_to_key(Editor& editor, bool forward) {
     if (const auto frame = animation::next_moment(moments, editor.whole_frame(), forward)) editor.go_to(*frame);
 }
 
+bool timeline_command(Editor& editor, TimelineCommand command) {
+    const bool focused = editor.timeline.focused;
+    if (command == TimelineCommand::paste) {  // whatever was copied last
+        if (editor.timeline.copied.empty()) return false;
+        paste(editor);
+    } else if (!focused || editor.timeline.drag != TimelineDrag::none) {
+        return focused;
+    } else if (command == TimelineCommand::copy) {
+        if (editor.selected_keys.empty()) return false;
+        copy(editor);
+    } else if (command == TimelineCommand::remove) {
+        delete_selected(editor);
+    } else if (command == TimelineCommand::focus) {
+        editor.timeline.view.whole_film = true;
+    } else {
+        for (const Row& row : all_rows(editor)) if (row.shown && row.track) for (const Mark& mark : row.marks) editor.timeline.selected.insert(mark.frames.front());
+    }
+    tell_selection(editor);
+    return true;
+}
+
 void show_timeline(Editor& editor) {
     Timeline& timeline = editor.timeline;
+    timeline.focused = false;
     if (!ImGui::Begin("Timeline", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         ImGui::End();
         return;
     }
+    timeline.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
     show_buttons(editor);
 
     const float em = ImGui::GetFontSize(), start = ImGui::GetCursorScreenPos().x, width = ImGui::GetContentRegionAvail().x;

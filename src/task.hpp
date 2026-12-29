@@ -26,6 +26,8 @@ public:
 
     bool running() const { return future_.valid(); }
 
+    void wait() const { if (future_.valid()) future_.wait(); }  // only when the editor is closing
+
     // The result, once: on the first call after the job is done.
     std::optional<Result> poll() {
         using namespace std::chrono_literals;

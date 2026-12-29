@@ -7,6 +7,7 @@
 #include <string>
 #include <utility>
 
+#include "editor/commands.hpp"
 #include "editor/editor.hpp"
 #include "editor/ui.hpp"
 
@@ -83,7 +84,105 @@ void show_new_key(Editor& editor) {
                        "It is sent only to api2.warera.io and is never written in a project.");
 }
 
+// Quick or beautiful. The film itself always has every pixel.
+void show_preview_settings(Settings& settings) {
+    ImGui::SeparatorText("Interface");
+    show_interface_size();
+    ImGui::SeparatorText("How the preview is drawn");
+    ImGui::BeginGroup();
+    const auto preset = [&](const char* name, const char* about, int quality, int playing, int rate, bool all) {
+        if (ImGui::Button(name)) {
+            settings.quality = quality;
+            settings.quality_playing = playing;
+            settings.frames_per_second = rate;
+            settings.view = {};
+            if (!all) settings.view.clouds = settings.view.night = settings.view.city_lights = settings.view.trails = settings.view.sea_lines = settings.view.shaking = false;
+        }
+        ImGui::SetItemTooltip("%s", about);
+        ImGui::SameLine();
+    };
+    preset("Beautiful", "Everything, exactly like the film", 1, 1, 0, true);
+    preset("Balanced", "Everything, but less sharp while it plays", 1, 2, 30, true);
+    preset("Fast", "For a big film or a slow computer", 1, 3, 30, false);
+    ImGui::EndGroup();
+    const auto quality = [](const char* name, int& value) {
+        int chosen = value - 1;
+        if (ImGui::Combo(ui::field(name), &chosen, "Full\0Half\0A third\0")) value = chosen + 1;
+    };
+    quality("Sharpness", settings.quality);
+    quality("While playing", settings.quality_playing);
+    constexpr int rates[]{0, 60, 30, 24, 15};
+    const auto rate_name = [](int rate) { return rate == 0 ? std::string("As many as possible") : std::to_string(rate) + " a second"; };
+    if (ImGui::BeginCombo(ui::field("Pictures while playing"), rate_name(settings.frames_per_second).c_str())) {
+        for (const int rate : rates) if (ImGui::Selectable(rate_name(rate).c_str(), rate == settings.frames_per_second)) settings.frames_per_second = rate;
+        ImGui::EndCombo();
+    }
+    ImGui::Checkbox("Show how long a picture takes", &settings.show_meter);
+    ImGui::SeparatorText("What the preview shows");
+    animation::ViewOptions& view = settings.view;
+    const std::pair<const char*, bool*> switches[]{{"Clouds", &view.clouds}, {"Night", &view.night}, {"City lights", &view.city_lights}, {"Tracks, dust and smoke", &view.trails}, {"Shaking", &view.shaking}, {"Buildings", &view.buildings}, {"Names on the map", &view.names}, {"Sea routes", &view.sea_lines}, {"Damage numbers", &view.damage_numbers}};
+    if (ImGui::BeginTable("switches", 2)) {
+        for (const auto& [name, on] : switches) {
+            ImGui::TableNextColumn();
+            ImGui::Checkbox(name, on);
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Checkbox("Leave them out of the exported film too", &settings.view_in_film);
+    ui::hint("Without this, the film has everything, whatever you switch off here.");
+}
+
+void show_api_keys(Editor& editor) {
+    SettingsWindow& window = editor.settings_window;
+    if (editor.keys.reading.running()) ImGui::TextDisabled("Reading the keyring...");
+    else if (!editor.keys.reading.error.empty()) ImGui::TextWrapped("%s", editor.keys.reading.error.c_str());
+    else if (editor.keys.list.empty()) ImGui::TextDisabled("None yet. Without a key you still get everything that is public.");
+
+    ImGui::BeginDisabled(window.job.running());
+    if (ImGui::BeginTable("keys", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        for (const KeyInfo& key : editor.keys.list) {
+            ImGui::PushID(key.id.c_str());
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(key.name.c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled(key.player_id.empty() ? "chosen by hand" : "linked to a player");
+            ImGui::TableNextColumn();
+            if (ImGui::SmallButton("Test")) {
+                window.message.clear();
+                window.job.start([key] {
+                    test_key(ApiClient(warera::load_key(key.id)));
+                    return "\"" + key.name + "\" works.";
+                });
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Forget")) ImGui::OpenPopup("forget");
+            if (ImGui::BeginPopup("forget")) {
+                ImGui::Text("Remove \"%s\" from this computer?", key.name.c_str());
+                if (ImGui::Button("Remove")) {
+                    window.message.clear();
+                    window.job.start([key] {
+                        warera::forget_key(key.id);
+                        return "\"" + key.name + "\" is removed from this computer.";
+                    });
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::EndDisabled();
+
+    show_new_key(editor);
+    if (window.job.running()) ImGui::TextDisabled("One moment...");
+    if (!window.job.error.empty()) ImGui::TextWrapped("That did not work: %s", window.job.error.c_str());
+    ImGui::TextWrapped("%s", window.message.c_str());
+}
+
 }  // namespace
+
 
 void read_keys(Editor& editor) {
     if (!editor.keys.asked) editor.keys.reading.start([] { return warera::list_keys(); });
@@ -112,55 +211,25 @@ void show_settings(Editor& editor) {
     ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 34, 0), ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
     if (ImGui::Begin("Settings", &editor.settings_open)) {
-        ImGui::SeparatorText("Interface");
-        show_interface_size();
-        ImGui::Spacing();
-        ImGui::SeparatorText("API keys");
-        if (editor.keys.reading.running()) ImGui::TextDisabled("Reading the keyring...");
-        else if (!editor.keys.reading.error.empty()) ImGui::TextWrapped("%s", editor.keys.reading.error.c_str());
-        else if (editor.keys.list.empty()) ImGui::TextDisabled("None yet. Without a key you still get everything that is public.");
-
-        ImGui::BeginDisabled(window.job.running());
-        if (ImGui::BeginTable("keys", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-            for (const KeyInfo& key : editor.keys.list) {
-                ImGui::PushID(key.id.c_str());
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted(key.name.c_str());
-                ImGui::TableNextColumn();
-                ImGui::TextDisabled(key.player_id.empty() ? "chosen by hand" : "linked to a player");
-                ImGui::TableNextColumn();
-                if (ImGui::SmallButton("Test")) {
-                    window.message.clear();
-                    window.job.start([key] {
-                        test_key(ApiClient(warera::load_key(key.id)));
-                        return "\"" + key.name + "\" works.";
-                    });
-                }
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Forget")) ImGui::OpenPopup("forget");
-                if (ImGui::BeginPopup("forget")) {
-                    ImGui::Text("Remove \"%s\" from this computer?", key.name.c_str());
-                    if (ImGui::Button("Remove")) {
-                        window.message.clear();
-                        window.job.start([key] {
-                            warera::forget_key(key.id);
-                            return "\"" + key.name + "\" is removed from this computer.";
-                        });
-                        ImGui::CloseCurrentPopup();
-                    }
-                    ImGui::EndPopup();
-                }
-                ImGui::PopID();
+        if (ImGui::BeginTabBar("parts")) {
+            if (ImGui::BeginTabItem("Preview")) {
+                show_preview_settings(editor.settings);
+                ImGui::EndTabItem();
             }
-            ImGui::EndTable();
+            if (ImGui::BeginTabItem("Hotkeys")) {
+                show_hotkey_settings(editor);
+                ImGui::EndTabItem();
+            } else {
+                editor.changing_hotkey.clear();
+            }
+            if (ImGui::BeginTabItem("API keys")) {
+                show_api_keys(editor);
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
         }
-        ImGui::EndDisabled();
-
-        show_new_key(editor);
-        if (window.job.running()) ImGui::TextDisabled("One moment...");
-        if (!window.job.error.empty()) ImGui::TextWrapped("That did not work: %s", window.job.error.c_str());
-        ImGui::TextWrapped("%s", window.message.c_str());
     }
     ImGui::End();
+    if (!editor.settings_open) editor.changing_hotkey.clear();
 }
+

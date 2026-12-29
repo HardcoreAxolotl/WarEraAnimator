@@ -427,7 +427,7 @@ int group_at(const Assets& assets, const Scene& scene, double frame, SkPoint poi
     if (!inverse) return 0;
     const SkPoint place = inverse->mapPoint(point);
     for (const Group& group : scene.groups | std::views::reverse) {
-        if (!group.exists_at(frame)) continue;
+        if (!group.exists_at(frame) || group.locked) continue;
         const auto march = march_of(assets, scene, group);
         const float size = group_size(scene, group, frame);
         for (int member = 0; member < group.count; ++member) {
@@ -436,4 +436,16 @@ int group_at(const Assets& assets, const Scene& scene, double frame, SkPoint poi
         }
     }
     return 0;
+}
+
+SkRect group_box(const Assets& assets, const Scene& scene, const Group& group, double frame) {
+    SkRect box = SkRect::MakeEmpty();
+    if (!group.exists_at(frame)) return box;
+    const auto march = march_of(assets, scene, group);
+    const float size = group_size(scene, group, frame), half = 0.5f * group.length * size;
+    for (int member = 0; member < group.count; ++member) {
+        const Stand stand = march->at(member, frame, size);
+        box.join(SkRect::MakeLTRB(stand.x - half, stand.y - half, stand.x + half, stand.y + half));
+    }
+    return group_matrix(scene, frame).mapRect(box);
 }

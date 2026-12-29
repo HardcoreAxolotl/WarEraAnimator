@@ -27,43 +27,53 @@ Read this file at the start of a version, not the old conversations. Tick a box 
 **Goal:** everything that is done often takes one or two actions. Nothing gets lost.
 
 ### Autosave
-- [ ] `src/editor/autosave.cpp`: 20 seconds after a change, write the project to `data_folder/autosave/`, on another thread and
+- [x] `src/editor/autosave.cpp`: 20 seconds after a change, write the project to `data_folder/autosave/`, on another thread and
   first to a temporary file. A clean exit removes it. If one is there at the start: a window asks "Open what was not saved?".
-- [ ] The last 8 projects under Project > Open recent. Saved in `data_folder/settings.json`.
+- [x] The last 8 projects under Project > Open recent. Saved in `data_folder/settings.json`.
 
 ### Selecting several things
-- [ ] `MapChoice` keeps a list of picks (a country, or one region). Click: only this. **Ctrl+click**: add or remove a region.
+- [x] `MapChoice` keeps a list of picks (a country, or one region). Click: only this. **Ctrl+click**: add or remove a region.
   **Ctrl+Shift+click**: a whole country. The last pick is the main one, which the Inspector shows.
-- [ ] `Editor::others`: the ids of more selected objects and groups besides `selected_object`. Ctrl+click in the preview and
+- [x] `Editor::others`: the ids of more selected objects and groups besides `selected_object`. Ctrl+click in the preview and
   in Objects. Move, delete, duplicate, copy, hide and lock work on all of them.
-- [ ] Ctrl+drag draws a box: objects and groups inside it are selected, or regions when there are none.
-- [ ] The Inspector for several things: how many, and what can be done with all of them.
+- [x] Ctrl+drag draws a box: objects and groups inside it are selected, or regions when there are none.
+- [x] The Inspector for several things: how many, and what can be done with all of them.
 
 ### Right click
-- [ ] In the preview: a click without dragging opens a menu, dragging still moves the map.
-- [ ] A menu for land (owner, capture now, war, peace, alliance, a unit, group or card here, focus), for an object or
+- [x] In the preview: a click without dragging opens a menu, dragging still moves the map.
+- [x] A menu for land (owner, capture now, war, peace, alliance, a unit, group or card here, focus), for an object or
   group, and for an empty place (paste, add, whole world).
-- [ ] With several regions of different countries selected: "X attacks this land". It makes one `Attack` and one `Capture`.
+- [x] With several regions of different countries selected: "X attacks this land". It makes one `Attack` and one `Capture`.
   The clever plan for many countries comes in 1.4 and replaces what is behind the menu.
 
 ### Hotkeys and commands
-- [ ] `src/editor/commands.hpp`: one list of commands (name, key, when it can be used, what it does). Menus, hotkeys, help and
+- [x] `src/editor/commands.hpp`: one list of commands (name, key, when it can be used, what it does). Menus, hotkeys, help and
   Ctrl+K all read it, so they can never disagree.
-- [ ] F: focus on the selection (over the timeline: the whole film). Esc: select nothing. H: hide. L: lock.
+- [x] F: focus on the selection (over the timeline: the whole film). Esc: select nothing. H: hide. L: lock.
   Tab: next object. T, U, G, P, C, B: add a text, unit, group, path, camera, battle card at the mouse.
   Ctrl+C, X, V, A, D. [ and ]: start and end at the playhead.
-- [ ] Ctrl+K: a search box for all commands, objects, countries and regions.
-- [ ] Settings > Hotkeys: change every key. It says when a key is already taken.
+- [x] Ctrl+K: a search box for all commands, objects, countries and regions.
+- [x] Settings > Hotkeys: change every key. It says when a key is already taken.
 
 ### Settings
-- [ ] `settings.json` in `data_folder`: hotkeys, recent projects, preview settings.
-- [ ] `ViewOptions` (in `render.hpp`, given to `draw_scene`, not a part of the scene): clouds, city lights, trails, smoke, shaking,
+- [x] `settings.json` in `data_folder`: hotkeys, recent projects, preview settings.
+- [x] `ViewOptions` (in `render.hpp`, given to `draw_scene`, not a part of the scene): clouds, city lights, trails, smoke, shaking,
   map details, names, damage numbers. Only for the preview, unless "also in the film" is ticked.
-- [ ] Preview quality (full, half, a third; lower while playing) and frames per second. Presets: Fast, Balanced, Beautiful.
-- [ ] A small meter in the preview: how long one picture takes.
+- [x] Preview quality (full, half, a third; lower while playing) and frames per second. Presets: Fast, Balanced, Beautiful.
+- [x] A small meter in the preview: how long one picture takes.
 
 **Tests:** picks (add, remove, last one), hotkey text to key and back, settings file with nonsense in it, deleting several.
 **Done when:** a region can be captured with two clicks, and a killed editor gets its project back.
+
+**Notes (what is different, and what later versions can use):**
+- F, W and the search look around with `Editor::free_view`, so the film's camera never changes by accident. "Move the camera here"
+  makes it real. Steering the picture without a free view still moves the film's camera, as before.
+- `ViewOptions` is in `animation/view_options.hpp`. `leave_out(scene, options)` makes a smaller scene, so `draw_scene` knows nothing
+  about it. Smoke belongs to the trails switch.
+- Everything for several things is in `actions.cpp`. New commands only need a line in `commands.cpp`.
+- 1.4 replaces what `attack_now()` does. The menu in `right_click.cpp` can stay.
+- The preview is only drawn again when the scene, the frame or the settings have changed.
+- `hidden` and `locked` are in the project file (version 6). Hidden things are not in the exported film either.
 
 ---
 
