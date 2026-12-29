@@ -1241,6 +1241,8 @@ std::shared_ptr<const March> march_of(const Group& group, const Body& body, cons
     plan.name.clear();
     plan.country.clear();
     plan.color = {};
+    plan.riders.clear();
+    plan.rider_names = true;
     plan.start = plan.end = plan.target = plan.losses = plan.fight_start = plan.fight_end = 0;
     plan.trails = plan.flags = plan.route = plan.numbers = plan.hidden = plan.locked = false;
     {

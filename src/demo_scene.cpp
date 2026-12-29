@@ -128,7 +128,9 @@ Scene make_demo_scene() {
     attackers.march = Formation::two_columns;
     attackers.camp = Formation::wedge;
     attackers.losses = 2;
-    attackers.from_base = falcons;  // in two waves
+    attackers.from_base = falcons;  // in two waves, with its members
+    seat_members(scene, attackers, *scene.find(falcons));
+    attackers.rider_names = false;
     attackers.waves = 2;
     attackers.wave_gap = 22;
 
@@ -151,6 +153,7 @@ Scene make_demo_scene() {
     Group& jets = add_group(scene, "Jet", "Air cover", egypt, 3, place(31.0, 32.6), place(24.0, 32.0), 100, 180);
     jets.after = AfterArrival::circle;
     jets.from_base = falcons;
+    seat_members(scene, jets, *scene.find(falcons));  // others than those in the tanks, and with their names
 
     // Where they come down, the picture shakes.
     Group& missiles = add_group(scene, "Missile", "Missiles", greece, 4, place(21.0, 33.7), place(20.6, 30.5), 225, 262);

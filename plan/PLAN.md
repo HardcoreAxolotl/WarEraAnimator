@@ -3,7 +3,7 @@
 **Goal:** make War Era content that is fun to watch. Every version must make a new kind of film possible.
 
 Versions are built in this order, because each one uses the systems of those before it.
-Current version: **1.5** (git tag `v1.5`). The details of 1.1 to 1.9 are in [PLAN_V1.md](PLAN_V1.md).
+Current version: **1.5.1** (git tag `v1.5.1`). The details of 1.1 to 1.9 are in [PLAN_V1.md](PLAN_V1.md).
 
 ## Phase 1: the systems
 

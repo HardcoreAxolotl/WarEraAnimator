@@ -79,7 +79,7 @@ LoadedUnit load_unit(const std::string& id) {
     for (std::size_t i = 0; i < players.size() && i < unit.members.size(); ++i) {
         if (!players[i].is_object()) continue;  // this one could not be read
         loaded.army.people.push_back({.name = text(players[i], "username"), .level = static_cast<int>(number(players[i], "/leveling/level")),
-                                      .damage = number(players[i], "/rankings/weeklyUserDamages/value"), .commander = std::ranges::contains(unit.commanders, unit.members[i])});
+                                      .damage = number(players[i], "/rankings/weeklyUserDamages/value"), .commander = std::ranges::contains(unit.commanders, unit.members[i]), .picture = text(players[i], "avatarUrl")});
     }
     std::ranges::stable_sort(loaded.army.people, std::ranges::greater{}, &animation::UnitMember::damage);
     return loaded;

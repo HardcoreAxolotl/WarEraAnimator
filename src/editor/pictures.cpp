@@ -53,7 +53,17 @@ bool is_known(const Editor& editor, const std::string& name) {
     return name.empty() || editor.assets.pictures->contains(name) || editor.pictures.errors.contains(name);
 }
 
-bool has_card(const Object& object) { return object.shape == Shape::player || object.shape == Shape::base; }
+// Calls it with the faces of players and the signs of military units, but only with those that are seen in the film.
+template <class Use>
+void for_faces(const animation::Scene& scene, Use&& use) {
+    for (const Object& object : scene.objects) {
+        if (object.shape == Shape::player || object.shape == Shape::base) use(object.player.picture);
+        if (object.shape == Shape::unit) use(object.rider.picture);
+    }
+    for (const animation::Group& group : scene.groups) {
+        for (std::size_t i = 0; i < group.riders.size() && i < static_cast<std::size_t>(group.count); ++i) use(group.riders[i].picture);
+    }
+}
 
 void load_file(Editor& editor, const std::string& name) {
     std::filesystem::path file = name;
@@ -82,20 +92,22 @@ void update_pictures(Editor& editor) {
     }
     for (const Object& object : editor.scene.objects) {
         if (object.shape == Shape::image && !is_known(editor, object.image)) load_file(editor, object.image);
-        if (!has_card(object) || is_known(editor, object.player.picture)) continue;
-        if (!object.player.picture.starts_with("http")) {  // chosen by hand, for a made-up unit
-            load_file(editor, object.player.picture);
-        } else if (!pictures.download.running()) {
-            pictures.downloading = object.player.picture;
-            pictures.download.start([address = object.player.picture, folder = editor.data_folder / "pictures"] { return warera::download_picture(address, folder); });
-        }
     }
+    for_faces(editor.scene, [&](const std::string& picture) {
+        if (is_known(editor, picture)) return;
+        if (!picture.starts_with("http")) {  // chosen by hand, for someone who is made up
+            load_file(editor, picture);
+        } else if (!pictures.download.running()) {
+            pictures.downloading = picture;
+            pictures.download.start([address = picture, folder = editor.data_folder / "pictures"] { return warera::download_picture(address, folder); });
+        }
+    });
 }
 
 bool pictures_ready(const Editor& editor) {
-    return std::ranges::all_of(editor.scene.objects, [&](const Object& object) {
-        return (object.shape != Shape::image || is_known(editor, object.image)) && (!has_card(object) || is_known(editor, object.player.picture));
-    });
+    bool ready = std::ranges::all_of(editor.scene.objects, [&](const Object& object) { return object.shape != Shape::image || is_known(editor, object.image); });
+    for_faces(editor.scene, [&](const std::string& picture) { ready &= is_known(editor, picture); });
+    return ready;
 }
 
 Object& add_object(Editor& editor, Shape shape, const std::string& name) {
@@ -113,8 +125,15 @@ Object& add_object(Editor& editor, Shape shape, const std::string& name) {
 
 void set_image(Editor& editor, Object& object, const std::filesystem::path& file) {
     if (object.shape == Shape::base) {
-        object.player.picture = std::filesystem::absolute(file).string();
-        editor.pictures.errors.erase(object.player.picture);
+        const std::string picture = std::filesystem::absolute(file).string();
+        editor.pictures.errors.erase(picture);
+        if (editor.image_for_member < 0) {
+            object.player.picture = picture;
+        } else if (editor.image_for_member < static_cast<int>(object.army.people.size())) {
+            animation::UnitMember& one = object.army.people[static_cast<std::size_t>(editor.image_for_member)];
+            change_riders(editor, {one.name, one.picture}, {one.name, picture});
+            one.picture = picture;
+        }
         return;  // it is loaded with the next picture
     }
     object.image = std::filesystem::absolute(file).string();

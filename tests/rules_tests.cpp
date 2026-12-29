@@ -248,7 +248,7 @@ static void old_films_are_recognised() {
     CHECK(load_project(file, &before_rules) == scene && !before_rules);
     std::ifstream in(file);
     std::string text(std::istreambuf_iterator<char>(in), {});
-    const auto at = text.find("\"version\": 11");
+    const auto at = text.find("\"version\": 12");
     CHECK(at != std::string::npos);
     if (at != std::string::npos) text.replace(at, 13, "\"version\": 6");
     std::ofstream(file) << text;

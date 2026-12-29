@@ -197,7 +197,7 @@ static void bases_are_saved_and_copied() {
     Scene scene = with_base();
     Object& base = scene.objects.front();
     base.player = {.name = "Night Owls", .is_unit = true};
-    base.army = {.people = {{"Ann", 22, 5e6, true}, {"Bob", 3, 12, false}}, .headquarters = 4, .dormitories = 5, .type = "State Army", .announcement = "Attack at dawn"};
+    base.army = {.people = {{"Ann", 22, 5e6, true, "ann.png"}, {"Bob", 3, 12, false, ""}}, .headquarters = 4, .dormitories = 5, .type = "State Army", .announcement = "Attack at dawn"};
     Object& path = scene.add(Shape::path, "Path");
     path.on_map = true;
     path.path.points = {{0, 0}, {1000, 0}};
@@ -214,6 +214,28 @@ static void bases_are_saved_and_copied() {
 
     const std::vector<int> pasted = paste_things(scene, copy_things(scene, {1, path.id, group.id}));
     CHECK(pasted.size() == 3 && scene.find(pasted[1])->path.from_base == pasted[0] && scene.find_group(pasted[2])->from_base == pasted[0]);
+}
+
+static void members_ride_units() {
+    Scene scene = with_base();
+    scene.objects.front().army.people = {{"Ann", 22, 5e6, true, "ann.png"}, {"Bob", 3, 12, false, ""}, {"", 1, 0, false, ""}, {"Cem", 5, 3, false, ""}};
+    Group& tanks = scene.add_group("Tank");
+    Group& jets = scene.add_group("Jet");
+    tanks.count = 2, jets.count = 5;
+    seat_members(scene, tanks, scene.objects.front());
+    CHECK((tanks.riders == std::vector<Rider>{{"Ann", "ann.png"}, {"Bob", ""}}));
+    seat_members(scene, jets, scene.objects.front());  // the one who is free first, nobody twice, and nobody without a name
+    CHECK((jets.riders == std::vector<Rider>{{"Cem", ""}, {"Ann", "ann.png"}, {"Bob", ""}}));
+    seat_members(scene, tanks, scene.objects.front());  // their own seats do not count
+    CHECK(tanks.riders.size() == 2 && tanks.riders[0].name == "Ann");
+    tanks.rider_names = false;
+    Object& one = scene.add(Shape::unit, "One");
+    one.rider = {"Ann", "ann.png"};
+    one.rider_name = false;
+    const auto file = std::filesystem::temp_directory_path() / "rider_tests.json";
+    save_project(scene, file);
+    CHECK(load_project(file) == scene);
+    std::filesystem::remove(file);
 }
 
 static void members_can_be_made_up() {
@@ -258,6 +280,7 @@ int main() {
     RUN(the_start_moves_with_the_base);
     RUN(ships_leave_from_the_shore);
     RUN(bases_are_saved_and_copied);
+    RUN(members_ride_units);
     RUN(members_can_be_made_up);
     RUN(units_of_the_game_can_be_filtered);
     std::printf("%d failures\n", failures);

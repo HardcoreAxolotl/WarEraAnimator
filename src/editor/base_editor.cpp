@@ -55,7 +55,7 @@ void set_people(Object& base, std::vector<animation::UnitMember> people) {
     base.player.members = static_cast<int>(base.army.people.size());
 }
 
-void show_members(Object& base) {
+void show_members(Editor& editor, Object& base) {
     std::vector<animation::UnitMember>& people = base.army.people;
     if (people.empty()) ImGui::DragInt(ui::field("How many"), &base.player.members, 0.1f, 0, 200, "%d", ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::Button(people.empty() ? "Make up names" : "Make up others")) {
@@ -70,11 +70,12 @@ void show_members(Object& base) {
         people.push_back({.name = "Player " + std::to_string(people.size() + 1), .level = 1});
         base.player.members = static_cast<int>(people.size());
     }
-    if (people.empty() || !ImGui::BeginTable("members", 5, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) return;
+    if (people.empty() || !ImGui::BeginTable("members", 6, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) return;
     ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
     ImGui::TableSetupColumn("Level", 0, ImGui::GetFontSize() * 2.2f);
     ImGui::TableSetupColumn("This week", 0, ImGui::GetFontSize() * 4.5f);
     ImGui::TableSetupColumn("Leads");
+    ImGui::TableSetupColumn("Face");
     ImGui::TableSetupColumn("");
     ImGui::TableHeadersRow();
     std::optional<std::size_t> gone;
@@ -85,7 +86,10 @@ void show_members(Object& base) {
         std::snprintf(name, sizeof name, "%s", one.name.c_str());
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::InputText("##name", name, sizeof name)) one.name = name;
+        if (ImGui::InputText("##name", name, sizeof name)) {
+            change_riders(editor, {one.name, one.picture}, {name, one.picture});
+            one.name = name;
+        }
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::DragInt("##level", &one.level, 0.1f, 1, 999, "%d", ImGuiSliderFlags_AlwaysClamp);
@@ -94,6 +98,9 @@ void show_members(Object& base) {
         ui::big_number("##damage", one.damage);
         ImGui::TableNextColumn();
         ImGui::Checkbox("##leads", &one.commander);
+        ImGui::TableNextColumn();
+        if (ImGui::SmallButton(one.picture.empty() ? "..." : "ok")) ask_image(editor, base.id, static_cast<int>(i));
+        ImGui::SetItemTooltip(one.picture.empty() ? "Choose a picture. It is shown when they ride a unit" : "Choose another picture");
         ImGui::TableNextColumn();
         if (ImGui::SmallButton("x")) gone = i;
         ImGui::PopID();
@@ -110,6 +117,8 @@ void show_sending(Editor& editor) {
     ImGui::DragInt(ui::field("In one wave"), &send.count, 0.1f, 1, most_sent, "%d", ImGuiSliderFlags_AlwaysClamp);
     ImGui::DragInt(ui::field("Waves"), &send.waves, 0.05f, 1, most_sent, "%d", ImGuiSliderFlags_AlwaysClamp);
     if (send.waves > 1) ImGui::DragFloat(ui::field("One every"), &send.seconds, 0.05f, 0.1f, 600, "%.1f seconds", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::Checkbox("Members ride them", &send.riders);
+    ImGui::SetItemTooltip("One member of this military unit on each, with their picture and name");
     if (send.count * send.waves > most_sent) ui::hint(("Only " + std::to_string(most_sent) + " can be sent at once.").c_str());
 }
 
@@ -207,6 +216,7 @@ void send_units(Editor& editor, int from, const units::UnitInfo& unit) {
     group.waves = std::min(group.waves, group.count);
     group.wave_gap = static_cast<std::int32_t>(std::lround(send.seconds * editor.scene.frames_per_second));
     group.from_base = from;
+    if (send.riders) animation::seat_members(editor.scene, group, *base);
     group.arrive += (group.waves - 1) * group.wave_gap;
     if (group.arrive > editor.scene.length) {
         editor.scene.length = group.arrive;
@@ -327,7 +337,7 @@ void show_base(Editor& editor, Object& base) {
         if (send) return send_units(editor, id, *unit);
         if (path) return send_path(editor, id);
     }
-    if (ui::section("Members", false)) show_members(base);
+    if (ui::section("Members", false)) show_members(editor, base);
     if (ui::section("Announcement", false)) {
         input_text("Text", base.army.announcement);
         ImGui::Checkbox("Show it above the base", &base.army.show_announcement);

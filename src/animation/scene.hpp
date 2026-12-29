@@ -154,7 +154,14 @@ struct UnitMember {
     int level = 1;
     double damage = 0;  // of this week
     bool commander = false;
+    std::string picture{};  // an address or a file, or empty
     bool operator==(const UnitMember&) const = default;
+};
+
+// A member who rides a unit. A copy, so it stays when the base is deleted.
+struct Rider {
+    std::string name, picture;  // without a name: nobody
+    bool operator==(const Rider&) const = default;
 };
 
 struct MilitaryUnit {
@@ -194,6 +201,8 @@ struct Object {
     std::string image;  // a file
     PlayerCard player;  // also of a base
     MilitaryUnit army;  // of a base
+    Rider rider;  // of a unit
+    bool rider_name = true;
     BattleCard battle;
     Path path;
     Track view;  // of a camera: see Camera::value()
@@ -407,6 +416,8 @@ struct Group {
     int from_base = 0, to_base = 0;
     int waves = 1;                // out of a base, `count` units come in this many waves
     std::int32_t wave_gap = 90;   // frames from one wave to the next
+    std::vector<Rider> riders;    // for every unit. There can be fewer of them, or more
+    bool rider_names = true;
     bool find_way = true;    // ships go around land, and tanks around water
     float bridge = 0;        // they may cross water that is not wider than this, in map units
     bool by_ship = false;    // a land group takes ships where there is no way over land

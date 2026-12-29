@@ -13,6 +13,7 @@
 #include "include/core/SkFont.h"
 #include "map.hpp"
 #include "map_look.hpp"
+#include "rider_art.hpp"
 #include "trails.hpp"
 #include "units.hpp"
 
@@ -345,6 +346,31 @@ void draw_member(SkCanvas& canvas, const Troop& troop, int member, double frame,
     canvas.restore();
 }
 
+// Nothing if nobody rides it.
+const animation::Rider* rider_of(const Troop& troop, int member) {
+    const std::vector<animation::Rider>& riders = troop.group->riders;
+    return member < static_cast<int>(riders.size()) && !riders[static_cast<std::size_t>(member)].name.empty() ? &riders[static_cast<std::size_t>(member)] : nullptr;
+}
+
+void draw_riders(SkCanvas& canvas, const Assets& assets, const Troop& troop, double frame, double rate, float pixel) {
+    player_card::Look look{.picture = nullptr, .font = assets.art ? assets.art->font : assets.typeface, .ring = troop.color, .flags = nullptr};
+    // The first ones are on top, like the units.
+    for (int member = static_cast<int>(troop.dies.size()) - 1; member >= 0; --member) {
+        const animation::Rider* rider = rider_of(troop, member);
+        if (!rider) continue;
+        const float out = out_of_base(troop, member, frame);
+        const auto left = static_cast<float>(1 - (frame - troop.dies[static_cast<std::size_t>(member)]) / (0.4 * rate));  // gone soon after a hit
+        const float alpha = gate_opacity(out) * std::clamp(left, 0.0f, 1.0f);
+        if (alpha <= 0) continue;
+        const auto picture = assets.pictures->find(rider->picture);
+        look.picture = picture == assets.pictures->end() ? nullptr : picture->second;
+        const Stand stand = stand_at(troop, member, frame);
+        if (alpha < 1) canvas.saveLayerAlphaf(nullptr, alpha);
+        rider_art::draw(canvas, *rider, troop.group->rider_names, {stand.x, stand.y}, troop.length * gate_size(out), pixel * gate_size(out), look);
+        if (alpha < 1) canvas.restore();
+    }
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- for everyone
@@ -442,6 +468,9 @@ void draw_groups(SkCanvas& canvas, const Assets& assets, const Scene& scene, dou
         }
     }
     for (const Troop& troop : troops) {
+        if (troop.group->exists_at(frame) && !troop.group->riders.empty()) draw_riders(canvas, assets, troop, frame, rate, pixel);
+    }
+    for (const Troop& troop : troops) {
         if (troop.group->exists_at(frame)) draw_shots(canvas, troop, frame, rate);
     }
     for (const Troop& troop : troops) {
@@ -455,7 +484,8 @@ void draw_groups(SkCanvas& canvas, const Assets& assets, const Scene& scene, dou
                 if (frame >= troop.dies[static_cast<std::size_t>(member)] || !is_seen(troop, member)) continue;
                 const Stand stand = stand_at(troop, member, frame);
                 if (out_of_base(troop, member, frame) < 1) continue;  // it would be bigger than the unit
-                draw_flag(canvas, *assets.art, country->code, {stand.x, stand.y - 0.42f * troop.length}, std::max(0.24f * troop.length, 9 * pixel));
+                const float above = rider_of(troop, member) ? std::max(0.42f * troop.length, 0.58f * rider_art::width_of(troop.length, pixel)) : 0.42f * troop.length;
+                draw_flag(canvas, *assets.art, country->code, {stand.x, stand.y - above}, std::max(0.24f * troop.length, 9 * pixel));
             }
         }
     }

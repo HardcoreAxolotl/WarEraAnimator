@@ -195,8 +195,9 @@ void show_film(Editor& editor) {
     ImGui::SetItemTooltip("How much the board shakes when something explodes. The UI layer stays still");
 }
 
-void ask_image(Editor& editor, int object) {
+void ask_image(Editor& editor, int object, int member) {
     editor.image_for = object;
+    editor.image_for_member = member;
     ask_file(editor, FileAction::image);
 }
 

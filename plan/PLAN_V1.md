@@ -209,6 +209,9 @@ than 2000 units) is read once and filtered here (`warera/units.hpp`). Whoever ha
 base and goes back from there; `March::shown()` says who can be seen. Waves are holes in that column. `connect_bases()` keeps the ends of
 paths and groups at their bases. One base can send at most 60 units at once.
 
+**1.5.1:** members ride units: `Group::riders` and `Object::rider`, drawn by `rider_art.hpp` with their picture, and their name if wanted.
+`seat_members()` fills a group, first with those who ride nothing else.
+
 **Tests:** nobody is seen before their turn, nobody drives through another at the gate, waves, moving the base, the filters.
 **Done when:** a base, one path and one wave take less than ten seconds to make.
 

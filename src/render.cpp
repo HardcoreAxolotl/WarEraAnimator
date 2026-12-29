@@ -21,6 +21,7 @@
 #include "map.hpp"
 #include "night.hpp"
 #include "player_card.hpp"
+#include "rider_art.hpp"
 #include "trails.hpp"
 #include "units.hpp"
 
@@ -378,6 +379,12 @@ static void draw_object(SkCanvas& canvas, const Assets& assets, const Scene& sce
     }
     if (opacity < 1.0f) canvas.restore();
     canvas.restore();
+    if (object.shape != Shape::unit || object.rider.name.empty()) return;
+    const player_card::Look look{.picture = picture_of(assets, object.rider.picture), .font = assets.art ? assets.art->font : assets.typeface, .ring = to_color(pose[Property::color]), .flags = nullptr};
+    if (opacity < 1.0f) canvas.saveLayerAlphaf(nullptr, opacity);
+    rider_art::draw(canvas, object.rider, object.rider_name, world.mapPoint({0, 0}), world.mapVector(object.width, 0).length() * gate_size(out),
+                    static_cast<float>(std::min(scene.width, scene.height)) / 720.0f * gate_size(out), look);
+    if (opacity < 1.0f) canvas.restore();
 }
 
 void draw_scene(SkCanvas& canvas, const Assets& assets, const Scene& scene, double frame) {

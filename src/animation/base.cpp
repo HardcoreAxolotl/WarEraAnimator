@@ -54,6 +54,22 @@ void connect_bases(Scene& scene, const BodyOf& body_of, const Shore& shore) {
     }
 }
 
+void seat_members(const Scene& scene, Group& group, const Object& base) {
+    const auto rides = [&](const Rider& rider) {
+        return std::ranges::any_of(scene.groups, [&](const Group& other) { return other.id != group.id && std::ranges::contains(other.riders, rider); }) ||
+               std::ranges::contains(scene.objects, rider, &Object::rider);
+    };
+    std::vector<Rider> free, busy;
+    for (const UnitMember& one : base.army.people) {
+        if (one.name.empty()) continue;
+        Rider rider{one.name, one.picture};
+        (rides(rider) ? busy : free).push_back(std::move(rider));
+    }
+    free.insert(free.end(), busy.begin(), busy.end());
+    if (free.size() > static_cast<std::size_t>(group.count)) free.resize(static_cast<std::size_t>(group.count));
+    group.riders = std::move(free);
+}
+
 std::vector<UnitMember> made_up_members(int count, int seed) {
     constexpr std::array first{"Iron", "Silent", "Desert", "Lucky", "Red", "Old", "Storm", "Night", "Steel", "Mad", "Frozen", "Golden", "Brave", "Tiny", "Wild", "Grey"};
     constexpr std::array second{"Wolf", "Falcon", "Badger", "Sergeant", "Otter", "Raven", "Tiger", "Gunner", "Fox", "Turtle", "Viper", "Major", "Bear", "Hawk", "Walrus", "Ghost"};

@@ -127,6 +127,7 @@ struct UnitsWindow {
 struct Sending {
     int count = 5, waves = 1;
     float seconds = 3;  // from one wave to the next
+    bool riders = false;  // members of the unit ride them
 };
 
 struct ReportWindow {
@@ -261,6 +262,8 @@ struct Editor {
     } flow_pick;
     bool adds_to_board = true;  // the layer of new objects
     int image_for = 0;          // the object that gets the chosen file. 0: a new one
+    int image_for_member = -1;  // of that military unit, or -1
+    int crew_base = 0;          // the military unit whose members were last chosen as riders
     Pictures pictures;
     bool looks_through_selected = false;  // the preview shows the selected camera instead of the film
     bool show_all_rows = false;
@@ -388,7 +391,7 @@ void update_sounds(Editor& editor);     // loads what the scene needs, and plays
 bool sounds_ready(const Editor& editor);
 void show_sound(Editor& editor, animation::Sound& sound);
 bool is_picture_file(const std::filesystem::path& file);
-void ask_image(Editor& editor, int object);  // opens the system's file window
+void ask_image(Editor& editor, int object, int member = -1);  // opens the system's file window. `member`: of a base, and not its sign
 void update_pictures(Editor& editor);        // loads what the scene needs
 bool pictures_ready(const Editor& editor);
 
@@ -428,6 +431,10 @@ const animation::Object* base_in(const Editor& editor, const std::string& region
 bool is_at_coast(const Editor& editor, const animation::Object& base);
 // An end of a path or a group was put at this point: connects it to the base there, or takes it away from its base.
 void attach_end(Editor& editor, int& end, int other_end, SkPoint point);
+// See riders.cpp: members who ride units.
+void show_riders(Editor& editor, animation::Group& group);
+void show_rider(Editor& editor, animation::Object& unit);
+void change_riders(Editor& editor, const animation::Rider& before, const animation::Rider& after);  // wherever they ride
 // See units_window.cpp.
 void open_units_window(Editor& editor, int replaces = 0);
 void show_units_window(Editor& editor);

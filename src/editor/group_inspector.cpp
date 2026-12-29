@@ -214,6 +214,7 @@ Group& add_group(Editor& editor, const units::UnitInfo& unit) {
 void show_group(Editor& editor, Group& group) {
     show_problem(editor, group.id);
     if (ui::section("Units")) show_units(editor, group);
+    if (ui::section("Who rides them", false)) show_riders(editor, group);
     if (ui::section("Way")) {
         show_way(editor, group);
         show_freedom(group);

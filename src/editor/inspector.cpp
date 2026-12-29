@@ -107,6 +107,7 @@ void show_shape(Editor& editor, Object& object) {
             ImGui::Checkbox("May be anywhere", &object.allow_anywhere);
             ImGui::SetItemTooltip("Also in the water, or a ship on land. For jokes");
         }
+        show_rider(editor, object);
         ImGui::Checkbox("Trail", &object.trail);
         ImGui::SetItemTooltip("Tracks, dust, foam or smoke behind it while it moves");
     } else if (object.shape == Shape::image) {
