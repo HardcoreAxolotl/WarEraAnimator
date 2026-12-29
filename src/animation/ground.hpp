@@ -26,7 +26,7 @@ class Ground {
 public:
     // `room` is how far they would like to stay away from the wrong ground. With `near`, only the squares close to
     // this line are used: that makes small squares possible over a big area.
-    Ground(IsBad is_bad, Box box, float square, float room, const std::vector<Spot>* near = nullptr, float near_distance = 0);
+    Ground(IsBad is_bad, Box box, float square, float room, const std::vector<Spot>* near = nullptr, float near_distance = 0, float wrong_price = 300);
 
     std::vector<Spot> way(Spot from, Spot to) const;  // with only the corners that are needed
     float cost(Spot from, Spot to) const;             // of going there in a straight line
@@ -45,13 +45,15 @@ private:
     IsBad is_bad_;
     Box box_;
     float square_ = 1;
+    float wrong_price_ = 300;
     int columns_ = 1, rows_ = 1;
     std::vector<char> bad_;
     std::vector<float> price_;  // below 0: not looked at
 };
 
 // The best way through all the stops. Looks at a bigger part of the world if there is no good way nearby.
-std::vector<Spot> find_way(const IsBad& is_bad, const std::vector<Spot>& stops, float length, float room);
+// `wrong_price`: how many times as far they would go to stay on good ground.
+std::vector<Spot> find_way(const IsBad& is_bad, const std::vector<Spot>& stops, float length, float room, float wrong_price = 300);
 
 // The same line with round corners and the same number of points. It never cuts a corner through ground that
 // `is_good` does not like, if the line itself was good there. `reach` is counted in points.

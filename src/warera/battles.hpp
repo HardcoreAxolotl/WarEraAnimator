@@ -19,6 +19,9 @@ struct RealBattle {
     animation::BattleCard card;        // its numbers. Without a title, and without fighters
 };
 
+// Rounds, points, damage and bounties, from what the server says about a battle.
+animation::BattleCard battle_numbers(const json& battle);
+
 // The newest ones, and those that are still being fought come first. `country`: only its battles, or empty for all.
 std::vector<RealBattle> find_battles(const std::string& country);
 

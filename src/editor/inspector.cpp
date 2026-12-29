@@ -78,6 +78,11 @@ void show_property(Editor& editor, Object& object, Property property) {
     ImGui::PopID();
 }
 
+bool unit_has_rules(const Object& object) {
+    const units::UnitInfo* unit = units::find(object.unit);
+    return unit && unit->place != units::Place::air && object.on_map;
+}
+
 void show_shape(Editor& editor, Object& object) {
     if (object.shape == Shape::text) {
         input_text("Text", object.text);
@@ -97,6 +102,10 @@ void show_shape(Editor& editor, Object& object) {
                 const SkColor4f color = country_unit_color(*editor.assets.world, editor.scene.map, country);
                 object.track(Property::color).set(editor.whole_frame(), {color.fR, color.fG, color.fB});
             }
+        }
+        if (unit_has_rules(object)) {
+            ImGui::Checkbox("May be anywhere", &object.allow_anywhere);
+            ImGui::SetItemTooltip("Also in the water, or a ship on land. For jokes");
         }
         ImGui::Checkbox("Trail", &object.trail);
         ImGui::SetItemTooltip("Tracks, dust, foam or smoke behind it while it moves");
@@ -443,6 +452,7 @@ static void show_object_inspector(Editor& editor, Object& object) {
     const units::UnitInfo* unit = object.shape == Shape::unit ? units::find(object.unit) : nullptr;
     const char* kind = shape_names[static_cast<std::size_t>(object.shape)];
     if (!show_title(editor, object.name, "Object", kind)) return;
+    show_problem(editor, object.id);
     if (object.shape == Shape::path) show_path(editor, object);
     else if (object.shape == Shape::battle) show_battle(editor, object);
     else if (ui::section(object.shape == Shape::unit || object.shape == Shape::text || object.shape == Shape::image || object.shape == Shape::player ? kind : "Shape")) show_shape(editor, object);

@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "animation/battle.hpp"
 #include "include/core/SkColor.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkPoint.h"
@@ -51,6 +52,7 @@ struct Battle {
     int from = -1;  // where the attack comes from, or -1 when people rise up inside the region itself
     int region = -1;  // where the fighting is. Both are indexes into World::regions
     std::string attacker, defender;  // country ids
+    animation::BattleCard card;      // its numbers at that moment. No rounds: this world file does not know them
 };
 
 // A city as it is seen at night.
@@ -90,7 +92,7 @@ public:
     int country_index(const std::string& id) const;  // -1 if there is none
     const Country* country(const std::string& id) const;
     int region_at(SkPoint map_point) const;  // -1 at sea
-    bool is_land(SkPoint map_point) const;   // much faster, and good to an eighth of a degree
+    bool is_land(SkPoint map_point) const;   // much faster, and good to 1/32 of a degree
     bool at_war(const std::string& a, const std::string& b) const;
     bool are_allies(const std::string& a, const std::string& b) const;
     const Level& level_for(double pixels_per_degree) const;
@@ -99,7 +101,7 @@ private:
     friend std::shared_ptr<const World> load_world(const std::filesystem::path& file);
     void draw_land();
     void place_lights();
-    std::vector<unsigned char> land_;  // the whole world in small squares: 0 is water
+    std::vector<bool> land_;  // the whole world in small squares, one bit each
     std::unordered_map<std::string, int> region_indexes_;
     std::unordered_map<std::string, int> country_indexes_;
 };

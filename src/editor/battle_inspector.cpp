@@ -188,6 +188,11 @@ BattleCard make_battle(Editor& editor) {
         card.resource = region.resource;
         card.defender = battle.defender;
         card.attacker = battle.attacker;
+        if (!battle.card.rounds.empty()) {  // the real ones
+            card.rounds = battle.card.rounds;
+            card.defender_bounty = battle.card.defender_bounty;
+            card.attacker_bounty = battle.card.attacker_bounty;
+        }
         return card;
     }
     if (editor.map_choice.region.empty()) {

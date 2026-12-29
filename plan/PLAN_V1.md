@@ -81,18 +81,36 @@ Read this file at the start of a version, not the old conversations. Tick a box 
 
 **Goal:** no truck in the sea and no ship on land, wherever it comes from.
 
-- [ ] `World::is_land` is good to an eighth of a degree. For places close to a coast, ask the real shape of the region.
-- [ ] `animation/ground.hpp`: `can_stand(domain, place)` for the whole unit, not only its middle. The one rule that all use.
-- [ ] Single units, units placed by hand, keys and drawn paths are checked. `problems(scene)` gives a list: what, where, which frame.
-- [ ] While dragging: a bad place is red, and on release the unit goes to the nearest good place.
-- [ ] A path shows its bad parts in red. "Fix the path" puts new points around them with `find_way`.
-- [ ] No way at all: vehicles stop at the shore and the Inspector says why. Never through the sea.
-- [ ] Lakes and narrow water: small gaps may be crossed by a bridge (setting per group: "May cross small water").
-- [ ] Landing ship: a new unit. A land group whose way crosses the sea can "go by ship": drive to the coast, sail, unload.
-- [ ] `allow_anywhere` on objects and groups, for jokes. Older projects get it for what is already wrong, so they look the same.
+- [x] `World::is_land` is good to an eighth of a degree. For places close to a coast, ask the real shape of the region.
+- [x] `animation/ground.hpp`: `can_stand(domain, place)` for the whole unit, not only its middle. The one rule that all use.
+- [x] Single units, units placed by hand, keys and drawn paths are checked. `problems(scene)` gives a list: what, where, which frame.
+- [x] While dragging: a bad place is red, and on release the unit goes to the nearest good place.
+- [x] A path shows its bad parts in red. "Fix the path" puts new points around them with `find_way`.
+- [x] No way at all: vehicles stop at the shore and the Inspector says why. Never through the sea.
+- [x] Lakes and narrow water: small gaps may be crossed by a bridge (setting per group: "May cross small water").
+- [x] Landing ship: a new unit. A land group whose way crosses the sea can "go by ship": drive to the coast, sail, unload.
+- [x] `allow_anywhere` on objects and groups, for jokes. Older projects get it for what is already wrong, so they look the same.
 
 **Tests:** places near coasts, islands, a path over a bay, no way, landing. All with a small made-up map.
 **Done when:** `problems()` is empty for the default film, and dragging a tank into the sea is impossible without the switch.
+
+**Also in this version (asked for along the way):**
+- [x] The Settings window cannot be docked any more.
+- [x] "Report an issue" in the menu bar (F8): the words, a picture of the editor and a copy of the project in `issues/` of the
+  data folder. A button opens GitHub's page for a new issue with only the words in it.
+- [x] A loaded world brings its battles as cards, with their real rounds, points and damage (World > What the map shows > Battle cards).
+
+**Notes (what is different, and what later versions can use):**
+- The rules are in `animation/rules.hpp`, not in `ground.hpp`: `can_stand`, `nearest_stand`, `problems`, `fix_path`, `allow`.
+- `World::is_land` now has squares of 1/32 of a degree, made from the exact shapes. That is quick enough to ask everywhere.
+- A rock or a puddle that is smaller than the unit is not a problem.
+- `March` can have a voyage: one March to the coast, one for the ships, one from the beach on. `ships()`, `ship_at()` and `is_carried()`
+  tell 1.5 and 1.6 what is at sea. A group that may sail does so when the way over land is more than 3.5 times as far.
+- `keep_on_ground(editor, id)` after anything that moves a unit: it is put on good ground when the mouse is up.
+- A path is not moved while it is dragged, because other things may follow it too. It turns red, and "Fix the path" repairs it.
+- Projects are version 7. In older ones `allow()` marks what was wrong. A group that had "Drive around water" switched off may now
+  be anywhere, so its units no longer move to the shore at the goal.
+- World files are version 4: with the numbers of the battles. Older ones have none, so they show marks and a hint but no cards.
 
 ---
 

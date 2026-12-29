@@ -281,6 +281,19 @@ void scale_places(Object& object, float scale) {
 
 }  // namespace
 
+Scene::MapPlace Scene::map_place(const Object& object, double frame) const {
+    const Transform now = to_layer(*this, object, frame);
+    return {now.x, now.y, std::atan2(now.yx, now.xx) * 180.0f / pi, std::hypot(now.xx, now.yx)};
+}
+
+Value Scene::from_object(const Object& object, Value point, double frame) const { return to_layer(*this, object, frame)(point); }
+
+std::optional<Value> Scene::to_object(const Object& object, Value point, double frame) const {
+    const auto back = to_layer(*this, object, frame).back();
+    if (!back) return std::nullopt;
+    return (*back)(point);
+}
+
 void scale_object(Object& object, float scale) {
     scale_places(object, scale);
     scale_lengths(object, scale, 1.0f);

@@ -65,6 +65,7 @@ static constexpr Command commands[]{
     {"export", "Export film...", film, ImGuiMod_Ctrl | ImGuiKey_E, ask_export, [](const Editor& e) { return !e.exporter.running(); }},
     {"settings", "Settings", film, 0, [](Editor& e) { e.settings_open = true; }},
     {"help", "Help", film, ImGuiKey_F1, [](Editor& e) { e.controls_open = !e.controls_open; }, nullptr, false, true},
+    {"report", "Report an issue...", film, ImGuiKey_F8, start_report, nullptr, false, true},
 
     {"undo", "Undo", edit, ImGuiMod_Ctrl | ImGuiKey_Z, undo, nullptr, true},
     {"redo", "Redo", edit, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, redo, nullptr, true},

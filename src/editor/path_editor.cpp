@@ -8,6 +8,7 @@
 
 #include "editor/editor.hpp"
 #include "editor/ui.hpp"
+#include "group_render.hpp"
 
 using animation::Object;
 using animation::Path;
@@ -109,6 +110,9 @@ void show_path(Editor& editor, Object& object) {
         ui::hint("Drag a point to move it, double-click the line to add one in between, Ctrl+click a point to remove it.");
         ImGui::Checkbox("Round corners", &path.rounded);
         ImGui::Checkbox("Back to the start", &path.closed);
+        const auto domain = has_ground(editor) ? animation::domain_of_path(editor.scene, object, body_of) : std::nullopt;
+        if (domain && ImGui::Button("Fix the path")) fix_path(editor, object.id);
+        if (domain) ImGui::SetItemTooltip(*domain == animation::Domain::land ? "Puts new points around the water. Those parts are red in the preview" : "Puts new points around the land. Those parts are red in the preview");
     }
     if (ui::section("Travel")) {
         if (ImGui::DragInt(ui::field("Leaves at"), &path.depart, 0.25f, 0, 100000)) path.arrive = std::max(path.arrive, path.depart + 1);
@@ -286,13 +290,28 @@ void draw_paths(Editor& editor, ImVec2 corner, float scale) {
         const auto curve = animation::curve_of(object.path);
         for (int i = 0; i <= 300; ++i) draw.PathLineTo(screen_point(matrix, corner, scale, curve->at(i / 300.0)));
         draw.PathStroke(selected ? IM_COL32(120, 200, 255, 230) : IM_COL32(120, 200, 255, 90), selected ? 2.0f : 1.5f);
-        if (!selected) continue;
+        const auto draw_wrong_parts = [&] {
+            // Where those who follow it cannot go.
+            if (const auto domain = has_ground(editor) ? animation::domain_of_path(editor.scene, object, body_of) : std::nullopt) {
+                const animation::IsLand is_land = land_of(editor.assets);
+                for (int i = 0; i < 300; ++i) {
+                    const Value middle = editor.scene.from_object(object, curve->at((i + 0.5) / 300), editor.frame);
+                    if (is_land(middle[0], middle[1]) == (*domain == animation::Domain::land)) continue;
+                    draw.AddLine(screen_point(matrix, corner, scale, curve->at(i / 300.0)), screen_point(matrix, corner, scale, curve->at((i + 1) / 300.0)), IM_COL32(255, 80, 70, 255), selected ? 4.0f : 2.5f);
+                }
+            }
+        };
+        if (!selected) {
+            draw_wrong_parts();
+            continue;
+        }
         // A dot for every few frames: dots far apart mean fast.
         const int time = std::max(1, object.path.arrive - object.path.depart);
         const int step = std::max(1, time / 60);
         for (int frame = 0; frame <= time; frame += step) {
             draw.AddCircleFilled(screen_point(matrix, corner, scale, curve->at(object.path.speed.distance_at(static_cast<double>(frame) / time))), 2.5f, orange);
         }
+        draw_wrong_parts();
         for (std::size_t i = 0; i < object.path.points.size(); ++i) {
             const ImVec2 place = screen_point(matrix, corner, scale, object.path.points[i]);
             draw.AddCircleFilled(place, 6.5f, IM_COL32(10, 14, 20, 255));

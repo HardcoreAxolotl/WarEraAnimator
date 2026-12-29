@@ -14,10 +14,14 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "editor/editor.hpp"
 #include "editor/ui.hpp"
+#include "include/core/SkStream.h"
+#include "include/encode/SkPngEncoder.h"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorSpace.h"
 #include "include/core/SkFontMgr.h"
@@ -133,6 +137,23 @@ void show_dockspace() {
 
 // ---------------------------------------------------------------- SDL calls these four
 
+// What is on the screen now, as a PNG. Empty if that does not work.
+std::string picture_of_window(int width, int height) {
+    if (width <= 0 || height <= 0) return {};
+    const SkImageInfo info = SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kOpaque_SkAlphaType);
+    std::vector<unsigned char> upside_down(info.computeMinByteSize()), pixels(upside_down.size());
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, upside_down.data());
+    const std::size_t row = info.minRowBytes();
+    for (std::size_t y = 0; y < static_cast<std::size_t>(height); ++y) std::copy_n(upside_down.end() - static_cast<std::ptrdiff_t>((y + 1) * row), row, pixels.begin() + static_cast<std::ptrdiff_t>(y * row));
+    SkDynamicMemoryWStream png;
+    if (!SkPngEncoder::Encode(&png, SkPixmap(info, pixels.data(), row), {})) return {};
+    std::string bytes(png.bytesWritten(), '\0');
+    png.copyTo(bytes.data());
+    return bytes;
+}
+
 SDL_AppResult fail(std::string_view what) {
     spdlog::critical("{}: {}", what, SDL_GetError());
     return SDL_APP_FAILURE;
@@ -215,6 +236,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     // The timeline comes first: it finds out which keys are selected.
     update_world(state.editor);
     update_pictures(state.editor);
+    update_rules(state.editor);  // before the change is remembered for undo
     update_editor(state.editor, ImGui::GetIO().DeltaTime);
     state.editor.autosave.update(state.editor.scene, state.editor.saved_scene, state.editor.project_file, ImGui::GetTime());
     if (state.editor.settings != state.editor.saved_settings && !ImGui::IsAnyItemActive() && !state.editor.data_folder.empty()) {
@@ -230,6 +252,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     show_players(state.editor);
     show_settings(state.editor);
     show_controls(state.editor);
+    show_report(state.editor);
     show_preview(state.editor, draw_picture(state));
 
     ImGui::Render();
@@ -242,6 +265,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     glClearColor(0.08f, 0.08f, 0.09f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    if (ReportWindow& report = state.editor.report_window; report.wait > 0 && --report.wait == 0) {
+        report.picture = picture_of_window(width, height);
+        report.open = true;
+    }
     SDL_GL_SwapWindow(state.window);
     return state.editor.quit ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
 }

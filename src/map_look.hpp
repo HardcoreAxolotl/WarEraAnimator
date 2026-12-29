@@ -72,6 +72,7 @@ constexpr double regions_from = 34.0, regions_full = 44.0;
 
 constexpr SkColor4f battle = rgb(0xF0282C);
 constexpr float battle_size = 12.0f;
+constexpr float battle_card_width = 120;  // of the small cards above the battles
 constexpr float badge_size = 12.0f;
 
 }  // namespace map_look

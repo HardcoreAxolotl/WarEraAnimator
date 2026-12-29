@@ -108,7 +108,7 @@ Scene make_demo_scene() {
     convoy.flags = convoy.route = true;
 
     // Crete is in the way, so they sail around it.
-    Group& fleet = add_group(scene, "Warship", "Greece's fleet", greece, 4, place(27.2, 35.9), place(21.0, 33.7), 0, 165);
+    Group& fleet = add_group(scene, "Warship", "Greece's fleet", greece, 4, place(25.7, 35.8), place(21.0, 33.7), 0, 165);
     fleet.camp = Formation::echelon;
     fleet.face_ahead = false;
     fleet.facing = 160;

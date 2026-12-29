@@ -11,6 +11,7 @@
 #include "editor/autosave.hpp"
 #include "editor/hotkeys.hpp"
 #include "editor/map_choice.hpp"
+#include "editor/report.hpp"
 #include "editor/settings.hpp"
 
 using namespace animation;
@@ -179,7 +180,25 @@ static void a_killed_editor_gets_its_project_back() {
     std::filesystem::remove_all(folder);
 }
 
+static void a_report_has_everything_in_one_folder() {
+    const auto folder = std::filesystem::temp_directory_path() / "war_era_animator_issues";
+    std::filesystem::remove_all(folder);
+    Scene scene;
+    scene.add(Shape::text, "Title");
+    const Report report{.text = "The window can be docked", .facts = {{"Frame", "12"}}, .project = &scene, .picture = "png"};
+    const auto first = write_report(report, folder, "today"), second = write_report(report, folder, "today");
+    CHECK(first != second);  // the second one does not overwrite the first
+    CHECK(load_project(first / "project.json") == scene && std::filesystem::file_size(first / "window.png") == 3);
+    CHECK(to_text(report).contains("The window can be docked") && to_text(report).contains("- Frame: 12"));
+    const std::string page = new_issue_page({.text = "A & B\nmore", .facts = {{"Selected", "secret name"}}, .project = nullptr, .picture = ""});
+    CHECK(page.contains("/issues/new?title=A%20%26%20B&body=A%20%26%20B%0Amore") && !page.contains("secret"));
+    const auto small = write_report({.text = "Only words", .facts = {}, .project = nullptr, .picture = ""}, folder, "today");
+    CHECK(std::distance(std::filesystem::directory_iterator(small), {}) == 1);
+    std::filesystem::remove_all(folder);
+}
+
 int main() {
+    a_report_has_everything_in_one_folder();
     keys_and_their_names();
     broken_settings_are_no_problem();
     recent_projects();

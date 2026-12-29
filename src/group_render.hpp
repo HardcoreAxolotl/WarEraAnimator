@@ -9,6 +9,10 @@
 // Groups of units: their routes, their trails, themselves, and what they shoot at each other.
 void draw_groups(SkCanvas& canvas, const Assets& assets, const animation::Scene& scene, double frame);
 
+// What rules.hpp needs to know: about a kind of unit, and where land is. `land_of` is empty without a world.
+animation::Body body_of(const std::string& unit);
+animation::IsLand land_of(const Assets& assets);
+
 // Where everyone in this group goes. It is made when it is first needed.
 std::shared_ptr<const animation::March> march_of(const Assets& assets, const animation::Scene& scene, const animation::Group& group);
 float group_size(const animation::Scene& scene, const animation::Group& group, double frame);  // see steady_size()

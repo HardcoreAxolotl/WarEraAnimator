@@ -136,6 +136,7 @@ void move_things(Editor& editor, const std::set<int>& ids, SkVector moved, bool 
             // The position is measured in the coordinates of the parent or the map.
             const std::optional<SkMatrix> to_parent = parent_matrix(editor.scene, *object, editor.frame).invert();
             if (!to_parent) continue;
+            keep_on_ground(editor, id, whole);
             const SkVector there = to_parent->mapVector(moved.x(), moved.y());
             animation::Track& position = object->track(Property::position);
             const auto change = [&](Value& place) {
@@ -152,6 +153,7 @@ void move_things(Editor& editor, const std::set<int>& ids, SkVector moved, bool 
             }
         } else if (Group* group = editor.scene.find_group(id); group && to_groups) {
             const SkVector there = to_groups->mapVector(moved.x(), moved.y());
+            keep_on_ground(editor, id);
             move_handle(*group, {HandleKind::from, 0}, there);
             move_handle(*group, {HandleKind::to, 0}, there);
             for (std::size_t i = 0; i < group->via.size(); ++i) move_handle(*group, {HandleKind::via, static_cast<int>(i)}, there);

@@ -86,9 +86,12 @@ add_test(NAME timing COMMAND timing_tests)
 add_executable(war_tests tests/war_tests.cpp)
 target_link_libraries(war_tests PRIVATE animation)
 add_test(NAME war COMMAND war_tests)
-add_executable(control_tests tests/control_tests.cpp src/editor/settings.cpp src/editor/hotkeys.cpp src/editor/autosave.cpp)
+add_executable(control_tests tests/control_tests.cpp src/editor/settings.cpp src/editor/hotkeys.cpp src/editor/autosave.cpp src/editor/report.cpp)
 target_link_libraries(control_tests PRIVATE animation imgui)
 add_test(NAME control COMMAND control_tests)
+add_executable(rules_tests tests/rules_tests.cpp)
+target_link_libraries(rules_tests PRIVATE animation)
+add_test(NAME rules COMMAND rules_tests)
 
 # ---- the editor: every other .cpp under src/ ----
 file(GLOB_RECURSE editor_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)

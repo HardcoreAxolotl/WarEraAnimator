@@ -83,10 +83,31 @@ void show_way(Editor& editor, Group& group) {
         ImGui::PopID();
     }
     const units::UnitInfo* unit = units::find(group.unit);
-    if (unit && unit->place != units::Place::air) {
-        ImGui::Checkbox(unit->place == units::Place::sea ? "Sail around land" : "Drive around water", &group.find_way);
+    if (unit && unit->place == units::Place::land && !group.allow_anywhere) {
+        bool crosses = group.bridge > 0;
+        if (ImGui::Checkbox("May cross small water", &crosses)) group.bridge = crosses ? 100.0f : 0.0f;
+        ImGui::SetItemTooltip("Over a bridge");
+        if (crosses) {
+            ImGui::DragFloat(ui::field("Not wider than"), &group.bridge, 1.0f, 1.0f, 1000.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SetItemTooltip("In hundredths of a degree, like the length of a unit");
+        }
+        ImGui::BeginDisabled(group.after != AfterArrival::stand);
+        ImGui::Checkbox("May go by ship", &group.by_ship);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip(group.after == AfterArrival::stand ? "Where there is no way over land they drive to the coast, sail across, and drive on" : "Only a group that stops at its goal can do that");
+        }
     }
     choose("Then", group.after, after_arrival_names);
+}
+
+// For jokes: a tank that swims.
+void show_freedom(Group& group) {
+    const units::UnitInfo* unit = units::find(group.unit);
+    if (!unit || unit->place == units::Place::air) return;
+    if (ImGui::Checkbox("May be anywhere", &group.allow_anywhere)) group.find_way = !group.allow_anywhere;
+    ImGui::SetItemTooltip("Also in the water, or a ship on land. For jokes");
+    if (group.allow_anywhere) ImGui::Checkbox(unit->place == units::Place::sea ? "But around land if they can" : "But around water if they can", &group.find_way);
 }
 
 void show_formation(Group& group) {
@@ -179,8 +200,12 @@ Group& add_group(Editor& editor, const units::UnitInfo& unit) {
 }
 
 void show_group(Editor& editor, Group& group) {
+    show_problem(editor, group.id);
     if (ui::section("Units")) show_units(editor, group);
-    if (ui::section("Way")) show_way(editor, group);
+    if (ui::section("Way")) {
+        show_way(editor, group);
+        show_freedom(group);
+    }
     if (ui::section("Formation")) show_formation(group);
     if (ui::section("Fight")) show_fight(editor, group);
     if (ui::section("Look", false)) {

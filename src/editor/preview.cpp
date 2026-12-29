@@ -311,6 +311,7 @@ void show_preview(Editor& editor, ImTextureID picture) {
     if (has_map) draw_cameras(editor, corner, scale);
     draw_paths(editor, corner, scale);
     draw_handles(editor, corner, scale);
+    draw_bad_places(editor, corner, scale);
     for (const int id : editor.others) {
         const SkRect box = editor.show_guides ? box_of(editor, id) : SkRect::MakeEmpty();
         if (!box.isEmpty()) ImGui::GetWindowDrawList()->AddRect(ImVec2(corner.x + box.left() * scale, corner.y + box.top() * scale), ImVec2(corner.x + box.right() * scale, corner.y + box.bottom() * scale), IM_COL32(120, 200, 255, 200), 0, 1.5f);

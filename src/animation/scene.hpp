@@ -167,6 +167,7 @@ struct Object {
     std::int32_t end = -1;
     bool hidden = false;  // not in the film at all, until it is shown again
     bool locked = false;  // the mouse cannot select or move it in the preview
+    bool allow_anywhere = false;  // a unit that may leave its own kind of ground: see rules.hpp
     bool exists_at(double frame) const { return !hidden && frame >= start && (end < 0 || frame < end); }
 
     Shape shape = Shape::rectangle;
@@ -293,6 +294,7 @@ struct MapLayer {
     bool sea_lines = true;     // the grid and the sea routes
     bool clouds = true;        // and the dark corners
     bool battles = true;  // the ones that were being fought when the world was pulled
+    bool battle_cards = true;  // with their rounds, points and damage
     float things = 1.0f;  // makes everything that stands on the board bigger or smaller, but not the board
 
     // Changes to the real world. The world file itself is never changed.
@@ -346,6 +348,8 @@ struct Group {
     std::vector<Value> via;  // places it passes on the way
     int follows = 0;  // the id of a path on the board, or 0. It then says the way, the times and the speed
     bool find_way = true;    // ships go around land, and tanks around water
+    float bridge = 0;        // they may cross water that is not wider than this, in map units
+    bool by_ship = false;    // a land group takes ships where there is no way over land
 
     Formation march = Formation::automatic;
     Formation camp = Formation::automatic;
@@ -369,6 +373,7 @@ struct Group {
 
     bool hidden = false;  // not in the film at all, until it is shown again
     bool locked = false;  // the mouse cannot select or move it in the preview
+    bool allow_anywhere = false;  // a unit that may leave its own kind of ground: see rules.hpp
     bool exists_at(double frame) const { return !hidden && frame >= start && (end < 0 || frame < end); }
     bool operator==(const Group&) const = default;
 };
@@ -443,6 +448,11 @@ struct Scene {
     struct PathPlace { float x = 0, y = 0, heading = 0; };
     // Where the path takes this object, in the coordinates that the path's own position is measured in.
     std::optional<PathPlace> path_place(const Object& object, double frame) const;
+    // Where an object is in its layer, with everything it moves along with. On the board that is in map units.
+    struct MapPlace { float x = 0, y = 0, heading = 0, scale = 1; };
+    MapPlace map_place(const Object& object, double frame) const;
+    Value from_object(const Object& object, Value point, double frame) const;  // from its own coordinates to the layer
+    std::optional<Value> to_object(const Object& object, Value point, double frame) const;  // nothing if it is squashed flat
     const Object* path_of(int id) const;  // nullptr if this is not a path
     // The object that decides where this one is: the path it follows or its parent. nullptr if there is none.
     const Object* leader(const Object& object) const;

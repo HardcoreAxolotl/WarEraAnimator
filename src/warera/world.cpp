@@ -1,5 +1,7 @@
 #include "warera/world.hpp"
 
+#include "warera/battles.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -21,9 +23,9 @@
 namespace warera {
 namespace {
 
-constexpr int file_version = 3;  // 1 had no upgrades and resources, 2 no wars
+constexpr int file_version = 4;  // 1 had no upgrades and resources, 2 no wars, 3 no numbers of battles
 
-constexpr int land_detail = 8;  // squares per degree, for World::is_land
+constexpr int land_detail = 32;  // squares per degree, for World::is_land: about 3 km each
 
 using Line = std::vector<SkPoint>;
 
@@ -185,21 +187,31 @@ int World::region_at(SkPoint p) const {
     return -1;
 }
 
+constexpr int land_side = 360 * land_detail;
+
 bool World::is_land(SkPoint p) const {
     const auto x = static_cast<int>(std::floor((p.x() + 180.0f) * land_detail)), y = static_cast<int>(std::floor((p.y() + 180.0f) * land_detail));
-    if (x < 0 || y < 0 || x >= 360 * land_detail || y >= 360 * land_detail) return false;
-    return land_[static_cast<std::size_t>(y * 360 * land_detail + x)] > 127;
+    if (x < 0 || y < 0 || x >= land_side || y >= land_side) return false;
+    return land_[static_cast<std::size_t>(y) * land_side + static_cast<std::size_t>(x)];
 }
 
+// The exact shapes, one strip after another: the whole world at once would need much more memory.
 void World::draw_land() {
-    constexpr int side = 360 * land_detail;
-    land_.assign(static_cast<std::size_t>(side) * side, 0);
+    constexpr int strip = 480;
+    land_.assign(static_cast<std::size_t>(land_side) * land_side, false);
+    std::vector<unsigned char> pixels(static_cast<std::size_t>(land_side) * strip);
     SkBitmap bitmap;
-    bitmap.installPixels(SkImageInfo::MakeA8(side, side), land_.data(), side);
-    SkCanvas canvas(bitmap);
-    canvas.scale(land_detail, land_detail);
-    canvas.translate(180, 180);
-    for (const SkPath& path : level_for(land_detail).paths) canvas.drawPath(path, SkPaint());
+    bitmap.installPixels(SkImageInfo::MakeA8(land_side, strip), pixels.data(), land_side);
+    for (int top = 0; top < land_side; top += strip) {
+        std::ranges::fill(pixels, 0);
+        SkCanvas canvas(bitmap);
+        canvas.translate(0, static_cast<float>(-top));
+        canvas.scale(land_detail, land_detail);
+        canvas.translate(180, 180);
+        const SkRect seen = SkRect::MakeLTRB(-180, static_cast<float>(top) / land_detail - 180, 180, static_cast<float>(top + strip) / land_detail - 180);
+        for (const SkPath& region : levels.front().paths) if (SkRect::Intersects(region.getBounds(), seen)) canvas.drawPath(region, SkPaint());
+        for (std::size_t i = 0; i < pixels.size(); ++i) if (pixels[i] > 127) land_[static_cast<std::size_t>(top) * land_side + i] = true;
+    }
 }
 
 // 3 to 11 in every region, always at the same places. The biggest is the main city.
@@ -289,10 +301,16 @@ std::string download_world(const ApiClient& api, const std::filesystem::path& fo
     for (const json& battle : battles) {
         const json& attacker = battle.at("attacker");
         const json& defender = battle.at("defender");
-        out["battles"].push_back({{"from", attacker.value("region", "")},
-                                  {"region", defender.value("region", "")},
-                                  {"attacker", attacker.value("country", "")},
-                                  {"defender", defender.value("country", "")}});
+        json& kept = out["battles"].emplace_back(json{{"from", attacker.value("region", "")},
+                                                      {"region", defender.value("region", "")},
+                                                      {"attacker", attacker.value("country", "")},
+                                                      {"defender", defender.value("country", "")}});
+        const animation::BattleCard card = battle_numbers(battle);
+        kept["bounties"] = {card.defender_bounty, card.attacker_bounty};
+        kept["rounds"] = json::array();
+        for (const animation::BattleRound& round : card.rounds) {
+            kept["rounds"].push_back({round.defender_damage, round.attacker_damage, round.defender_points, round.attacker_points});
+        }
     }
 
     // "2026-12-29T10:30:05.123Z" becomes "world 2026-12-29 10-30-05.json"
@@ -393,10 +411,24 @@ std::shared_ptr<const World> load_world(const std::filesystem::path& file) {
     for (const json& battle : in.value("battles", json::array())) {
         const int region = world->region_index(battle.at("region"));
         if (region < 0) continue;
-        world->battles.push_back({.from = world->region_index(battle.at("from")),
-                                  .region = region,
-                                  .attacker = battle.at("attacker"),
-                                  .defender = battle.at("defender")});
+        const Region& place = world->regions[static_cast<std::size_t>(region)];
+        Battle& kept = world->battles.emplace_back(Battle{.from = world->region_index(battle.at("from")),
+                                                          .region = region,
+                                                          .attacker = battle.at("attacker"),
+                                                          .defender = battle.at("defender"),
+                                                          .card = {}});
+        animation::BattleCard& card = kept.card;
+        card.title = place.name;
+        card.resource = place.resource;
+        card.defender = kept.defender;
+        card.attacker = kept.attacker;
+        if (battle.contains("bounties")) {
+            card.defender_bounty = battle["bounties"].at(0);
+            card.attacker_bounty = battle["bounties"].at(1);
+        }
+        for (const json& round : battle.value("rounds", json::array())) {
+            card.rounds.push_back({.defender_damage = round.at(0), .attacker_damage = round.at(1), .defender_points = round.at(2), .attacker_points = round.at(3)});
+        }
     }
     return world;
 }

@@ -88,6 +88,60 @@ SkPaint line_paint(const SkColor4f& color, float width) {
     return paint;
 }
 
+// A pontoon bridge: planks across the way, on boats.
+void draw_bridge(SkCanvas& canvas, const std::vector<animation::Spot>& line, float length) {
+    const auto draw = [&](float width, const SkColor4f& color) {
+        SkPathBuilder builder;
+        builder.moveTo(line.front().x, line.front().y);
+        for (const animation::Spot& spot : line) builder.lineTo(spot.x, spot.y);
+        SkPaint paint = units::stroke(color, width * length);
+        canvas.drawPath(builder.detach(), paint);
+        return paint;
+    };
+    draw(0.98f, {0.05f, 0.07f, 0.09f, 0.55f});
+    draw(0.88f, {0.40f, 0.34f, 0.25f, 1});
+    double all = 0;
+    const std::size_t count = std::max<std::size_t>(2, [&] { animation::spread_out(line, 2, all); return static_cast<std::size_t>(all / (0.2f * length)); }());
+    const std::vector<animation::Spot> planks = animation::spread_out(line, count, all);
+    for (std::size_t i = 0; i + 1 < planks.size(); ++i) {
+        const SkVector ahead{planks[i + 1].x - planks[i].x, planks[i + 1].y - planks[i].y};
+        const float far = std::max(ahead.length(), 1e-4f);
+        const SkVector side{-ahead.y() / far * 0.44f * length, ahead.x() / far * 0.44f * length};
+        const SkPoint middle{planks[i].x, planks[i].y};
+        canvas.drawLine(middle - side, middle + side, units::stroke({0.16f, 0.13f, 0.09f, 0.9f}, 0.035f * length));
+    }
+}
+
+void draw_ships(SkCanvas& canvas, const Troop& troop, double frame, double rate) {
+    const units::UnitInfo* info = units::find("Landing ship");
+    if (!info) return;
+    const float length = troop.length * troop.march->ship_length();
+    for (int ship = 0; ship < troop.march->ships(); ++ship) {
+        if (troop.group->trails) {
+            const auto at = [&](double ago) {
+                const double then = frame - ago * rate;
+                if (!troop.group->exists_at(then)) return trails::Moment{};
+                const Stand stand = troop.march->ship_at(ship, then, troop.size);
+                return trails::Moment{{stand.x, stand.y}, stand.heading, stand.speed, true};
+            };
+            trails::draw(canvas, info->trail, at, length, frame / rate);
+        }
+    }
+    for (int ship = 0; ship < troop.march->ships(); ++ship) {
+        const Stand stand = troop.march->ship_at(ship, frame, troop.size);
+        units::Unit unit;
+        unit.color = troop.color;
+        unit.seconds = static_cast<float>(frame / rate) + static_cast<float>(ship);
+        unit.speed = stand.speed;
+        canvas.save();
+        canvas.translate(stand.x, stand.y);
+        canvas.rotate(stand.heading);
+        canvas.scale(length / 100, length / 100);
+        info->draw(canvas, unit);
+        canvas.restore();
+    }
+}
+
 void draw_route(SkCanvas& canvas, const Troop& troop, double frame, float pixel) {
     const double done = troop.march->progress(frame);
     constexpr int steps = 160;
@@ -334,18 +388,28 @@ SkPoint goal_of(const Scene& scene, const Group& group) {
     return {group.to[0], group.to[1]};
 }
 
-std::shared_ptr<const March> march_of(const Assets& assets, const Scene& scene, const Group& original) {
-    Group group = original;
-    const std::optional<animation::Route> route = animation::route_of(scene, group);
-    animation::Body body;
-    if (const units::UnitInfo* info = units::find(group.unit)) {
+animation::Body body_of(const std::string& unit) {
+    animation::Body body{.domain = Domain::air};
+    if (const units::UnitInfo* info = units::find(unit)) {
         body.domain = info->place == units::Place::sea ? Domain::sea : info->place == units::Place::air ? Domain::air : Domain::land;
         body.width = info->width / 100.0f;
         body.likes_columns = info->trail == trails::Kind::dust;
     }
+    return body;
+}
+
+animation::IsLand land_of(const Assets& assets) {
+    if (!assets.world) return {};
+    return [world = assets.world](float x, float y) { return world->is_land({x / animation::map_units, y / animation::map_units}); };
+}
+
+std::shared_ptr<const March> march_of(const Assets& assets, const Scene& scene, const Group& original) {
+    Group group = original;
+    const std::optional<animation::Route> route = animation::route_of(scene, group);
+    animation::Body body = body_of(group.unit);
     body.size = std::max(scene.map.things, 0.001f);
     if (!assets.world) return animation::march_of(group, body, {}, "", route);
-    const auto is_land = [&world = *assets.world](float x, float y) { return world.is_land({x / animation::map_units, y / animation::map_units}); };
+    const animation::IsLand is_land = land_of(assets);
     return animation::march_of(group, body, is_land, assets.world->name, route);
 }
 
@@ -372,6 +436,11 @@ void draw_groups(SkCanvas& canvas, const Assets& assets, const Scene& scene, dou
     for (const Troop& troop : troops) {
         if (troop.group->route && troop.group->exists_at(frame)) draw_route(canvas, troop, frame, pixel);
     }
+    for (const Troop& troop : troops) {
+        if (!troop.group->exists_at(frame)) continue;
+        for (const std::vector<animation::Spot>& bridge : troop.march->all_bridges()) draw_bridge(canvas, bridge, troop.length);
+        draw_ships(canvas, troop, frame, rate);
+    }
     const auto is_seen = [&](const Troop& troop, int member) {
         const Stand stand = stand_at(troop, member, frame);
         const SkRect box = matrix.mapRect(SkRect::MakeXYWH(stand.x - troop.length, stand.y - troop.length, 2 * troop.length, 2 * troop.length));
@@ -383,7 +452,7 @@ void draw_groups(SkCanvas& canvas, const Assets& assets, const Scene& scene, dou
             const double dies = troop.dies[static_cast<std::size_t>(member)];
             const auto at = [&](double ago) {
                 const double then = frame - ago * rate;
-                if (then > dies || !troop.group->exists_at(then)) return trails::Moment{};
+                if (then > dies || !troop.group->exists_at(then) || troop.march->is_carried(member, then)) return trails::Moment{};
                 const Stand stand = troop.march->at(member, then, troop.size);
                 return trails::Moment{{stand.x, stand.y}, stand.heading, stand.speed, true};
             };

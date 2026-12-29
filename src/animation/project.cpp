@@ -14,7 +14,7 @@ namespace {
 
 using json = nlohmann::ordered_json;  // keeps the version first and the file readable
 
-constexpr int current_version = 6;  // raise it when the format changes, and keep reading the old ones
+constexpr int current_version = 7;  // raise it when the format changes, and keep reading the old ones
 
 // Kinds are saved by name, so their order in the code can change.
 template <class Enum, class Names>
@@ -210,6 +210,7 @@ json write(const Object& object) {
     out["follow_side"] = object.follow_side;
     if (object.hidden) out["hidden"] = true;
     if (object.locked) out["locked"] = true;
+    if (object.allow_anywhere) out["allow_anywhere"] = true;
     if (object.shape == Shape::image) out["image"] = object.image;
     if (object.shape == Shape::player) out["player"] = write(object.player);
     if (object.shape == Shape::battle) out["battle"] = write(object.battle);
@@ -260,6 +261,7 @@ Object read_object(const json& in) {
     object.image = in.value("image", "");
     object.hidden = in.value("hidden", false);  // new in version 6
     object.locked = in.value("locked", false);
+    object.allow_anywhere = in.value("allow_anywhere", false);  // new in version 7
     if (in.contains("player")) object.player = read_player(in["player"]);
     if (in.contains("battle")) object.battle = read_battle(in["battle"]);
     if (in.contains("view")) object.view = read_track(in["view"]);
@@ -320,6 +322,9 @@ json write(const Group& group) {
              {"to_places", json::array()}};
     if (group.hidden) out["hidden"] = true;
     if (group.locked) out["locked"] = true;
+    if (group.allow_anywhere) out["allow_anywhere"] = true;
+    if (group.bridge > 0) out["bridge"] = group.bridge;
+    if (group.by_ship) out["by_ship"] = true;
     for (const auto& [member, place] : group.from_places) out["from_places"].push_back({{"unit", member}, {"place", place}});
     for (const auto& [member, place] : group.to_places) out["to_places"].push_back({{"unit", member}, {"place", place}});
     return out;
@@ -361,6 +366,9 @@ Group read_group(const json& in) {
     group.hit = in.value("hit", group.hit);
     group.hidden = in.value("hidden", false);  // new in version 6
     group.locked = in.value("locked", false);
+    group.allow_anywhere = in.value("allow_anywhere", !group.find_way);  // new in version 7
+    group.bridge = in.value("bridge", 0.0f);
+    group.by_ship = in.value("by_ship", false);
     for (const json& one : in.at("from_places")) group.from_places[one.at("unit").get<int>()] = one.at("place").get<Value>();
     for (const json& one : in.at("to_places")) group.to_places[one.at("unit").get<int>()] = one.at("place").get<Value>();
     return group;
@@ -373,6 +381,7 @@ json write(const MapLayer& map) {
              {"region_names", map.region_names},
              {"capitals", map.capitals},
              {"battles", map.battles},
+             {"battle_cards", map.battle_cards},
              {"details", map.details},
              {"cut_off_land", map.cut_off_land},
              {"sea_lines", map.sea_lines},
@@ -420,6 +429,7 @@ MapLayer read_map(const json& in) {
     in.at("region_names").get_to(map.region_names);
     map.capitals = in.value("capitals", true);
     map.battles = in.value("battles", true);
+    map.battle_cards = in.value("battle_cards", false);  // new in version 7: older films stay as they were
     map.details = in.value("details", true);
     map.cut_off_land = in.value("cut_off_land", true);
     map.sea_lines = in.value("sea_lines", true);
@@ -505,13 +515,14 @@ void save_project(const Scene& scene, const std::filesystem::path& file) {
     std::filesystem::rename(unfinished, file);
 }
 
-Scene load_project(const std::filesystem::path& file) {
+Scene load_project(const std::filesystem::path& file, bool* before_rules) {
     std::ifstream stream(file);
     if (!stream) throw std::runtime_error("cannot open " + file.string());
     const json in = json::parse(stream);
     if (in.at("version").get<int>() > current_version) {
         throw std::runtime_error("this project was made with a newer version of the editor");
     }
+    if (before_rules) *before_rules = in.at("version").get<int>() < 7;
 
     Scene scene;
     const json& film = in.at("film");

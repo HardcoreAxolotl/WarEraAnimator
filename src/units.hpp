@@ -325,6 +325,29 @@ inline void draw_warship(SkCanvas& canvas, const Unit& unit) {
     }
 }
 
+// ================================================================ landing ship
+
+// An open deck for four tanks, and a ramp at the front.
+inline void draw_landing_ship(SkCanvas& canvas, const Unit& unit) {
+    const SkColor4f body = unit.color;
+    for (int i = 0; i < 3; ++i) {  // foam behind it
+        const float age = std::fmod(unit.seconds * 0.8f + i / 3.0f, 1.0f);
+        for (const float side : {-1.0f, 1.0f}) {
+            line(canvas, -48 - age * 18, side * (12 + age * 8), -54 - age * 18, side * (14 + age * 8), 2.5f,
+                 {1, 1, 1, 0.55f * (1 - age) * std::clamp(unit.speed * 2.0f, 0.0f, 1.0f)});
+        }
+    }
+    polygon(canvas, mirror({{44, -16}, {36, -23}, {-44, -23}, {-50, -18}}), darker(body, 0.25f));  // hull
+    box(canvas, -33, -18.5f, 40, 18.5f, 1.5f, {0.24f, 0.26f, 0.28f, 1});                            // deck
+    for (const float x : {-25.0f, -12.0f, 1.0f, 14.0f, 27.0f}) line(canvas, x, -17, x, 17, 0.7f, {0.36f, 0.38f, 0.40f, 1});
+    line(canvas, -32, 0, 38, 0, 0.7f, {0.80f, 0.74f, 0.42f, 0.8f});
+    box(canvas, 38, -14, 51, 14, 1.5f, {0.40f, 0.42f, 0.44f, 1});  // ramp
+    for (const float y : {-9.0f, -3.0f, 3.0f, 9.0f}) line(canvas, 40, y, 49, y, 0.8f, {0.24f, 0.26f, 0.28f, 1});
+    box(canvas, -47, -15, -35, 15, 2, lighter(body, 0.25f));  // bridge
+    box(canvas, -38, -12, -36, 12, 0.6f, glass);
+    for (const float side : {-1.0f, 1.0f}) disc(canvas, -43, side * 9, 2.2f, metal);
+}
+
 // ================================================================ explosion
 
 // Worked out from its age: every layer lives for a different time, and that makes it look real.
@@ -414,7 +437,8 @@ inline constexpr std::array all{
     UnitInfo{"Helicopter", draw_helicopter, 60, false, true, {0.30f, 0.38f, 0.26f, 1}, 200, 74, Place::air, trails::Kind::none},
     UnitInfo{"Missile", draw_missile, 40, false, false, {0.75f, 0.18f, 0.16f, 1}, 100, 40, Place::air, trails::Kind::smoke},
     UnitInfo{"Warship", draw_warship, 30, true, true, {0.42f, 0.49f, 0.56f, 1}, 340, 112, Place::sea, trails::Kind::foam},
-    UnitInfo{"Explosion", draw_explosion, 100, false, false, {1, 1, 1, 1}, 260, 110, Place::land, trails::Kind::none},
+    UnitInfo{"Landing ship", draw_landing_ship, 46, false, false, {0.42f, 0.49f, 0.56f, 1}, 300, 192, Place::sea, trails::Kind::foam},
+    UnitInfo{"Explosion", draw_explosion, 100, false, false, {1, 1, 1, 1}, 260, 110, Place::air, trails::Kind::none},
 };
 
 // nullptr if there is no unit with this name.

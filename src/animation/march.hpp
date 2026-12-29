@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "animation/ground.hpp"
+#include "animation/rules.hpp"
 #include "animation/scene.hpp"
 #include "animation/traffic.hpp"
 
@@ -12,7 +13,8 @@
 // its goal is planned like this:
 //
 //   1. It looks for a way from the start to the goal, through the places in between. Ships avoid land, and tanks
-//      avoid water, if there is any other way (see ground.hpp).
+//      avoid water (see ground.hpp and rules.hpp). If there is no way, they stop at the shore. Or they take ships:
+//      then there is one March to the coast, one for the ships, and one for the way after that.
 //   2. Everyone gets a place to start and a place to stop that is on good ground and can be reached. Who goes
 //      where is chosen so that the ways are short, because then they do not cross.
 //   3. Everyone gets a lane of their own: from their first place onto the way, beside the others, and from there
@@ -24,21 +26,6 @@
 //
 // Any frame can be asked for, in any order.
 namespace animation {
-
-enum class Domain { land, sea, air };
-
-// What the commander has to know about a kind of unit.
-struct Body {
-    Domain domain = Domain::land;
-    float width = 0.6f;       // compared to its length
-    bool likes_columns = false;  // trucks drive behind each other
-    float size = 1;              // they are drawn this much bigger than Group::length says
-
-    bool operator==(const Body&) const = default;
-};
-
-// Is there land at this place? Without it, everything counts as good ground.
-using IsLand = std::function<bool(float x, float y)>;
 
 struct Stand {
     float x = 0, y = 0;
@@ -77,11 +64,27 @@ public:
     Value start_place(int member, float size) const;
     Value end_place(int member, float size) const;
 
+    bool is_cut_off() const { return cut_off_; }  // there is no way to the goal, so they stop where the way ends
+    const std::vector<Spot>& missing_way() const { return rest_of_way_; }  // the part that they cannot go
+    bool is_on_bridge(Spot place) const;
+    // Every bridge as a line, in map units.
+    std::vector<std::vector<Spot>> all_bridges() const;
+
+    // Landing ships, if the group needs them.
+    int ships() const;
+    float ship_length() const;  // compared to one of its units
+    Stand ship_at(int ship, double frame, float size) const;
+    bool is_carried(int member, double frame) const;  // on a ship, or on its way onto it or off it
+
 private:
     using Place = Spot;
     struct Offset { float x = 0, y = 0; };  // in unit lengths, not turned
 
     void find_way(const Body& body);
+    void stop_at_shore(std::vector<Spot>& corners);  // cuts off the way where the water is too wide
+    bool take_ships(const Body& body, const IsLand& is_land);
+    Stand crossing(int member, double frame, float size) const;
+    Stand on_deck(int member, double frame, float size) const;
     void give_places(const Body& body);
     void make_lanes(const Body& body, bool last_to_the_edge);
     std::vector<Spot> find_room(const std::vector<Spot>& wanted, const std::vector<Spot>& taken, Spot middle, float heading, float room, float extent) const;
@@ -110,6 +113,17 @@ private:
     std::vector<double> delay_;    // frames
     double longest_delay_ = 0;
     float facing_ = 0;
+
+    bool cut_off_ = false;
+    float body_width_ = 0.6f;
+    std::vector<std::vector<Spot>> bridges_;
+    std::vector<Spot> rest_of_way_;  // when it is cut off: the water, and the way behind it
+    float water_ = 0;                // how much of that is water
+    struct Voyage {
+        std::shared_ptr<const March> before, ships, after;
+        std::int32_t boards = 0, sails = 0, lands = 0, drives = 0;  // the frames when these begin
+    };
+    std::optional<Voyage> voyage_;
 
     std::vector<Lane> lanes_;  // from the start of the way, in unit lengths
     std::optional<Traffic> traffic_;

@@ -13,6 +13,7 @@
 
 #include "animation/clipboard.hpp"
 #include "animation/history.hpp"
+#include "animation/rules.hpp"
 #include "animation/scene.hpp"
 #include "animation/timing.hpp"
 #include "demo_scene.hpp"
@@ -99,6 +100,25 @@ struct PlayersWindow {
     Task<std::vector<Answer>> public_task, private_task;
     std::vector<Answer> public_answers, private_answers;
     std::string chosen_key;  // an id, or empty to let the editor choose
+};
+
+struct ReportWindow {
+    bool open = false;
+    int wait = 0;  // pictures until the one that goes with the report
+    char text[4096] = "";
+    bool with_picture = true, with_project = true;
+    std::string picture;  // a PNG of the whole window
+    std::filesystem::path saved_in;  // empty while it is being written
+    std::string saved_text, page, error;
+};
+
+// Who is where they cannot be. See ground_rules.cpp.
+struct Rules {
+    std::vector<animation::Problem> problems;
+    animation::Scene checked;                     // what they were found in
+    std::shared_ptr<const warera::World> world;
+    std::map<int, bool> moved;  // these go to good ground when the mouse is up. True: on all of their keys
+    bool old_film = false;      // the project was made before there were rules
 };
 
 struct SettingsWindow {
@@ -221,6 +241,8 @@ struct Editor {
     Sounds sounds;
     PlayersWindow players_window;
     SettingsWindow settings_window;
+    ReportWindow report_window;
+    Rules rules;
     Keys keys;
     Settings settings, saved_settings;
     Autosave autosave;
@@ -355,6 +377,18 @@ std::string nearest_land(const Editor& editor, const std::string& country, int t
 void relate_now(Editor& editor, const std::string& a, const std::string& b, animation::Relation relation);
 void capture_now(Editor& editor, const std::vector<int>& regions, const std::string& owner);
 void attack_now(Editor& editor, const std::string& attacker, const std::vector<int>& regions);  // and wins
+
+bool has_ground(const Editor& editor);  // there is a map, so there are rules
+std::vector<animation::Problem> find_problems(const Editor& editor);
+void keep_on_ground(Editor& editor, int id, bool whole = false);  // call this after moving an object or a group
+void update_rules(Editor& editor);
+void draw_bad_places(Editor& editor, ImVec2 corner, float scale);  // red, while they are dragged
+void fix_path(Editor& editor, int path);
+void show_problem(Editor& editor, int id);  // in the Inspector: what is wrong with it, and what can be done
+void show_problem_list(Editor& editor);     // in the status bar
+
+void start_report(Editor& editor);
+void show_report(Editor& editor);
 
 void open_right_click(Editor& editor, SkPoint point);
 void show_right_click(Editor& editor);  // its menus

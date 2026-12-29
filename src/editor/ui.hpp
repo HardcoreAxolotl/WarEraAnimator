@@ -12,6 +12,9 @@ extern const ImVec4 warning;  // things that went wrong
 void start(const char* font_file);  // once, after ImGui::CreateContext()
 void update(float screen_scale);    // before every ImGui::NewFrame()
 
+// For a window that floats above the others and never becomes one of the panels.
+inline constexpr ImGuiWindowFlags floating = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse;
+
 // How big the interface is, 1 is normal. Remembered in imgui.ini.
 float size();
 void set_size(float size);

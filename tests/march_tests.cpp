@@ -166,6 +166,7 @@ static void ships_go_around_land_and_tanks_around_water() {
         Group group = make_group(1);
         group.to = {3000, 0};
         group.find_way = find_way;
+        group.allow_anywhere = !find_way;
         const March march(group, body, is_land);
         int wrong = 0;
         for (int i = 0; i <= 200; ++i) {
@@ -177,9 +178,8 @@ static void ships_go_around_land_and_tanks_around_water() {
     CHECK(worst(ship, wall, true) == 0);
     CHECK(worst(ship, wall, false) > 10);
     CHECK(worst(tank, [&](float x, float y) { return !wall(x, y); }, true) == 0);
-    // No other way: straight across, like a convoy that takes a ferry.
-    const int across = worst(tank, [](float x, float) { return x < 1300 || x > 1700; }, true);
-    CHECK(across > 10 && across < 60);
+    // No other way: they stop at the shore.
+    CHECK(worst(tank, [](float x, float) { return x < 1300 || x > 1700; }, true) == 0);
 }
 
 static void nobody_stops_in_the_water() {

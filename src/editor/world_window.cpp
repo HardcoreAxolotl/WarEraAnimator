@@ -227,7 +227,12 @@ void show_world(Editor& editor) {
                 choice("Sea routes", map.sea_lines, "The grid, and the lines over the sea");
                 choice("Clouds", map.clouds, "And dark corners");
                 choice("Battles", map.battles, battles.c_str());
+                choice("Battle cards", map.battle_cards, "The rounds, points and damage of these battles, from when the world was pulled. Come closer to see more of them");
                 ImGui::EndDisabled();
+                const auto& all = editor.assets.world->battles;
+                if (map.battles && map.battle_cards && !all.empty() && std::ranges::all_of(all, [](const warera::Battle& battle) { return battle.card.rounds.empty(); })) {
+                    ui::hint("This world was saved without the numbers of its battles, so there are no cards. Pull the world again to get them.");
+                }
                 ImGui::SliderFloat(ui::field("Size of things"), &map.things, 0.1f, 5.0f, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
                 ImGui::SetItemTooltip("Of all units, players and other things that stand on the board. The board itself stays the same");
             }

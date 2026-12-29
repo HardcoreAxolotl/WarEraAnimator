@@ -126,6 +126,7 @@ bool place_click(Editor& editor, SkPoint point) {
         if (const auto inverse = parent_matrix(editor.scene, *object, editor.frame).invert()) {
             const SkPoint place = inverse->mapPoint(point);
             object->track(animation::Property::position).set(editor.whole_frame(), {place.x(), place.y()});
+            keep_on_ground(editor, object->id);
             if (!editor.scene.on_board(*object) && !editor.scene.leader(*object)) {
                 // Near an edge it belongs to that edge, also when the film gets another size.
                 const auto side = [](float part) { return part < 0.33f ? 0.0f : part > 0.67f ? 1.0f : 0.5f; };
@@ -139,6 +140,7 @@ bool place_click(Editor& editor, SkPoint point) {
     const std::optional<SkMatrix> inverse = group_matrix(editor.scene, editor.frame).invert();
     if (!inverse) return false;
     const SkPoint place = inverse->mapPoint(point);
+    keep_on_ground(editor, group->id);
     const auto move_to = [&](HandleKind kind, const Value& now) { move_handle(*group, {kind, 0}, {place.x() - now[0], place.y() - now[1]}); };
     switch (editor.placing) {
         case Placing::from:
@@ -180,6 +182,7 @@ bool drag_handles(Editor& editor, ImVec2 corner, float scale) {
         if (editor.handle.kind == HandleKind::start_place) group->from_places.try_emplace(editor.handle.number, march->start_place(editor.handle.number, size));
         const float map_scale = group_matrix(editor.scene, editor.frame).getScaleX() * scale;
         move_handle(*group, editor.handle, {total.x / map_scale, total.y / map_scale});
+        keep_on_ground(editor, group->id);
     }
     return true;
 }
@@ -193,6 +196,10 @@ void draw_handles(Editor& editor, ImVec2 corner, float scale) {
         const float size = group_size(editor.scene, *group, editor.frame);
         for (int i = 0; i <= 100; ++i) draw.PathLineTo(screen.at(march->way(i / 100.0)));
         draw.PathStroke(IM_COL32(255, 255, 255, 110), 1.5f);
+        if (march->is_cut_off()) {  // where they would have to go
+            for (const animation::Spot& spot : march->missing_way()) draw.PathLineTo(screen.at({spot.x, spot.y}));
+            draw.PathStroke(IM_COL32(255, 80, 70, 230), 2.5f);
+        }
         for (int i = 0; i < group->count; ++i) {
             draw_place(draw, screen.at(march->start_place(i, size)), i + 1, start_color, group->from_places.contains(i));
             if (shows_goal_places(*group)) draw_place(draw, screen.at(march->end_place(i, size)), i + 1, goal_color, group->to_places.contains(i));

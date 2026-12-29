@@ -213,6 +213,7 @@ void save_project(Editor& editor) {
 
 void new_project(Editor& editor) {  // Ctrl+Z brings the old one back
     editor.scene = {};
+    editor.rules.old_film = false;
     editor.world_window.wants_map = true;
     editor.project_file.clear();
     editor.free_view.reset();
@@ -223,7 +224,8 @@ void new_project(Editor& editor) {  // Ctrl+Z brings the old one back
 
 void open_project(Editor& editor, const std::filesystem::path& file) {
     try {
-        editor.scene = animation::load_project(file);
+        editor.scene = animation::load_project(file, &editor.rules.old_film);
+        editor.rules.moved.clear();
         editor.world_window.wants_map = false;  // the project says which map it has, if any
         editor.saved_scene = editor.scene;
         editor.project_file = file;
@@ -307,6 +309,7 @@ void show_menu(Editor& editor) {
         }
         if (ImGui::MenuItem("Settings")) editor.settings_open = true;
         if (ImGui::MenuItem("Help")) editor.controls_open = true;
+        if (ImGui::MenuItem("Report an issue")) start_report(editor);
         ImGui::EndMainMenuBar();
     }
 
@@ -360,6 +363,10 @@ void show_status(Editor& editor) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetStyle().WindowPadding.x, ImGui::GetStyle().FramePadding.y));
     const float height = ImGui::GetTextLineHeight() + ImGui::GetStyle().FramePadding.y * 2;
     if (ImGui::BeginViewportSideBar("##status", ImGui::GetMainViewport(), ImGuiDir_Down, height, bar_flags)) {
+        if (!editor.rules.problems.empty()) {
+            show_problem_list(editor);
+            ImGui::SameLine(0, ImGui::GetFontSize() * 1.5f);
+        }
         ImGui::TextUnformatted(editor.message.empty() ? "Ready" : editor.message.c_str());
         const std::string film = std::to_string(editor.scene.width) + " x " + std::to_string(editor.scene.height) + ",  " +
                                  std::to_string(std::lround(editor.scene.frames_per_second)) + " frames per second,  " + key_text(key_of(editor, command("search"))) + " to search";
@@ -374,7 +381,7 @@ void show_controls(Editor& editor) {
     if (!editor.controls_open) return;
     ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 38, ImGui::GetMainViewport()->WorkSize.y * 0.85f), ImGuiCond_Appearing);
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (ImGui::Begin("Help", &editor.controls_open, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("Help", &editor.controls_open, ui::floating)) {
         const auto table = [](const char* title, std::initializer_list<std::pair<const char*, const char*>> lines) {
             ImGui::SeparatorText(title);
             if (!ImGui::BeginTable(title, 2, ImGuiTableFlags_RowBg)) return;

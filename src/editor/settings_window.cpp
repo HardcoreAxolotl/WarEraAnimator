@@ -210,7 +210,7 @@ void show_settings(Editor& editor) {
 
     ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 34, 0), ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-    if (ImGui::Begin("Settings", &editor.settings_open)) {
+    if (ImGui::Begin("Settings", &editor.settings_open, ui::floating)) {
         if (ImGui::BeginTabBar("parts")) {
             if (ImGui::BeginTabItem("Preview")) {
                 show_preview_settings(editor.settings);

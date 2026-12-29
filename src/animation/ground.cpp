@@ -8,7 +8,6 @@
 
 namespace animation {
 
-constexpr float wrong_ground = 300.0f;  // this many times as expensive as good ground
 constexpr float along_shore = 3.0f;    // added right next to it, less and less farther away
 
 float distance(Spot a, Spot b) { return std::hypot(b.x - a.x, b.y - a.y); }
@@ -25,8 +24,8 @@ void Box::grow(float more) { left -= more, top -= more, right += more, bottom +=
 int Ground::column(float x) const { return std::clamp(static_cast<int>((x - box_.left) / square_), 0, columns_ - 1); }
 int Ground::row(float y) const { return std::clamp(static_cast<int>((y - box_.top) / square_), 0, rows_ - 1); }
 
-Ground::Ground(IsBad is_bad, Box box, float square, float room, const std::vector<Spot>* near, float near_distance)
-    : is_bad_(std::move(is_bad)), box_(box), square_(square) {
+Ground::Ground(IsBad is_bad, Box box, float square, float room, const std::vector<Spot>* near, float near_distance, float wrong_price)
+    : is_bad_(std::move(is_bad)), box_(box), square_(square), wrong_price_(wrong_price) {
     columns_ = std::max(2, static_cast<int>((box.right - box.left) / square) + 1);
     rows_ = std::max(2, static_cast<int>((box.bottom - box.top) / square) + 1);
     const std::size_t count = index(0, rows_);
@@ -76,7 +75,7 @@ Ground::Ground(IsBad is_bad, Box box, float square, float room, const std::vecto
         if (price_[i] < 0) continue;
         const float free = std::max(0.0f, away[i] - 0.5f) * square_;
         const float near_it = std::max(0.0f, 1 - free / std::max(room, square_));
-        price_[i] = bad_[i] ? wrong_ground : 1 + along_shore * near_it * near_it;
+        price_[i] = bad_[i] ? wrong_price_ : 1 + along_shore * near_it * near_it;
     }
 }
 
@@ -87,7 +86,7 @@ float Ground::cost(Spot from, Spot to) const {
     for (int i = 0; i <= steps; ++i) {
         const Spot at = between(from, to, static_cast<float>(i) / static_cast<float>(steps));
         const float price = price_[index(column(at.x), row(at.y))];
-        sum += price < 0 || is_bad(at) ? wrong_ground : std::min(price, 1 + along_shore);
+        sum += price < 0 || is_bad(at) ? wrong_price_ : std::min(price, 1 + along_shore);
     }
     return sum / static_cast<float>(steps + 1) * far;
 }
@@ -191,7 +190,7 @@ std::vector<Spot> Ground::way(Spot from, Spot to) const {
     return corners;
 }
 
-std::vector<Spot> find_way(const IsBad& is_bad, const std::vector<Spot>& stops, float length, float room) {
+std::vector<Spot> find_way(const IsBad& is_bad, const std::vector<Spot>& stops, float length, float room, float wrong_price) {
     if (!is_bad || stops.size() < 2) return stops;
     std::vector<Spot> best;
     float least = std::numeric_limits<float>::max();
@@ -202,7 +201,7 @@ std::vector<Spot> find_way(const IsBad& is_bad, const std::vector<Spot>& stops, 
         box.grow(extent * margin);
         const float side = std::max(box.right - box.left, box.bottom - box.top), finest = length * 0.3f;
         const float square = std::max(finest, side / 170);
-        const Ground ground(is_bad, box, square, room);
+        const Ground ground(is_bad, box, square, room, nullptr, 0, wrong_price);
         std::vector<Spot> good_stops;
         for (const Spot& stop : stops) good_stops.push_back(ground.nearest_good(stop));
         const auto through = [&](const Ground& over, std::vector<Spot> all) {
@@ -228,12 +227,12 @@ std::vector<Spot> find_way(const IsBad& is_bad, const std::vector<Spot>& stops, 
         };
         // Again with small squares, but only close to the way that was found.
         if (square > finest * 1.5f) {
-            const Ground fine(is_bad, box, std::max(finest, square / 5), room, &way, square * 2.5f);
+            const Ground fine(is_bad, box, std::max(finest, square / 5), room, &way, square * 2.5f, wrong_price);
             std::vector<Spot> better = through(fine, good_stops);
             if (measure(better).second <= measure(way).second) way = std::move(better);
         }
         const auto [all, wrong] = measure(way);
-        const float price = all + wrong * wrong_ground;
+        const float price = all + wrong * wrong_price;
         if (price < least) {
             least = price;
             best = std::move(way);

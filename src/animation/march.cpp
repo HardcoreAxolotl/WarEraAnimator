@@ -10,6 +10,7 @@
 #include <queue>
 #include <ranges>
 #include <tuple>
+#include <utility>
 
 namespace animation {
 namespace {
@@ -23,6 +24,12 @@ constexpr double time_to_turn = 4.0;       // on the spot, in the time that one 
 constexpr double longest_wait = 0.16;  // the last one leaves this much later than the first one
 constexpr double leaves_formation = 0.55;  // from here on everyone heads for their own place
 constexpr double joins_formation = 0.40;   // until here, for units that start somewhere else
+constexpr float ship_size = 3.1f;      // a landing ship compared to a tank
+constexpr float ship_width = 0.46f;    // compared to its own length, like in units.hpp
+constexpr double ship_speed = 1.7;     // compared to driving
+constexpr double time_to_load = 0.11;  // the part of the whole time for driving onto the ships, and again for driving off
+// Where they stand on the deck, in ship lengths. The first ones are in front.
+constexpr std::array<Slot, 4> deck{Slot{0.14f, -0.105f}, Slot{0.14f, 0.105f}, Slot{-0.21f, -0.105f}, Slot{-0.21f, 0.105f}};
 
 // ----------------------------------------------------------------
 
@@ -201,8 +208,11 @@ March::March(const Group& group, const Body& body, const IsLand& is_land, std::o
     group_.arrive = std::max(group_.arrive, group_.depart + 1);
     stops_ = group_.after == AfterArrival::stand;
     settles_ = group_.after == AfterArrival::explode;
+    body_width_ = body.width;
     unit_ = group_.length * std::max(body.size, 0.001f);
-    if (is_land && body.domain != Domain::air) {
+    // Without a rule, and without wanting to go around it, all ground is good.
+    if (!group_.allow_anywhere) group_.find_way = true;
+    if (is_land && body.domain != Domain::air && group_.find_way) {
         is_bad_ = [&is_land, on_land = body.domain == Domain::land](Spot spot) { return is_land(spot.x, spot.y) != on_land; };
     }
     std::vector<Spot> stops{{group_.from[0], group_.from[1]}};
@@ -213,6 +223,18 @@ March::March(const Group& group, const Body& body, const IsLand& is_land, std::o
     slots_ = make_formation(group_.march == Formation::automatic ? usual_march(body, group_.count, straight) : group_.march, group_.count, body.width);
     for (Slot& slot : slots_) slot = {slot.forward * group_.spacing, slot.side * group_.spacing};
     find_way(body);
+    if (cut_off_ && take_ships(body, is_land)) {
+        is_bad_ = nullptr;
+        return;
+    }
+    if (cut_off_ && std::exchange(group_.by_ship, false)) {  // ships cannot do it. Maybe there is a long way over land
+        cut_off_ = false;
+        rest_of_way_.clear();
+        bridges_.clear();
+        water_ = 0;
+        find_way(body);
+    }
+    if (cut_off_) group_.to_places.clear();  // they are on the other side
     give_places(body);
     if (stops_) {
         make_lanes(body, false);
@@ -228,7 +250,7 @@ March::March(const Group& group, const Body& body, const IsLand& is_land, std::o
 
 // ---------------------------------------------------------------- the way
 
-void March::find_way(const Body&) {
+void March::find_way(const Body& body) {
     float half = 0;  // how wide the formation is, to one side
     for (const Slot& slot : slots_) half = std::max(half, std::abs(slot.side));
     std::vector<Place> stops{{group_.from[0], group_.from[1]}};
@@ -245,7 +267,18 @@ void March::find_way(const Body&) {
         if (!route_) goal = {goal.x + y / length * circle_, goal.y - x / length * circle_};
     }
     const bool searches = !route_ && group_.find_way && is_bad_;
-    const std::vector<Place> corners = searches ? animation::find_way(is_bad_, stops, unit_, unit_ * std::min(half + 0.8f, 5.0f)) : stops;
+    std::vector<Place> corners = stops;
+    if (searches) {
+        const float room = unit_ * std::min(half + 0.8f, 5.0f);
+        const bool can_sail = group_.by_ship && stops_ && body.domain == Domain::land;  // then nobody drives around a whole sea
+        const auto too_wide = [&](const std::vector<Place>& line) {
+            return std::ranges::any_of(wrong_runs(is_bad_, line, 0.1f * unit_, 0.5f * unit_), [&](const Run& run) { return run.to - run.from > group_.bridge; });
+        };
+        // With bridges, water costs little. But if that leads over too much of it, stay on land after all.
+        if (group_.bridge > 0) corners = animation::find_way(is_bad_, stops, unit_, room, 6);
+        if (group_.bridge <= 0 || too_wide(corners)) corners = animation::find_way(is_bad_, stops, unit_, room, can_sail ? 3.5f : 300);
+        if (!group_.allow_anywhere) stop_at_shore(corners);
+    }
 
     // Many points with the same distance between them, then round off the corners.
     double length = 0;
@@ -258,7 +291,18 @@ void March::find_way(const Body&) {
     const double wide = half * group_.length * 1.7 / std::max(way_length_, 1e-3) * count;
     const int reach = std::clamp(static_cast<int>(wide), static_cast<int>(route_ ? 2 : count * 0.03), static_cast<int>(count * 0.165));
     look_ahead_ = std::max(3.0, reach * 0.5);
-    if (corners.size() <= 2) return;
+    const auto find_bridges = [&] {
+        if (!searches || group_.bridge <= 0) return;
+        for (const Run& run : wrong_runs(is_bad_, way_, 0.05f * unit_, 0.3f * unit_)) {
+            std::vector<Spot> line;
+            for (int i = 0; i <= 12; ++i) line.push_back(on_way(std::lerp(run.from - 0.25f * unit_, run.to + 0.25f * unit_, static_cast<float>(i) / 12)));
+            bridges_.push_back(std::move(line));
+        }
+    };
+    if (corners.size() <= 2) {
+        find_bridges();
+        return;
+    }
     std::function<bool(Spot)> is_good;
     if (is_bad_ && group_.find_way) {
         is_good = [this](Spot spot) {
@@ -267,6 +311,202 @@ void March::find_way(const Body&) {
         };
     }
     way_ = spread_out(round_corners(sharp, reach, is_good), points, way_length_);
+    find_bridges();
+}
+
+void March::stop_at_shore(std::vector<Spot>& corners) {
+    const std::vector<Run> runs = wrong_runs(is_bad_, corners, 0.1f * unit_, 0.5f * unit_);
+    const auto is_too_wide = [&](const Run& run) { return run.to - run.from > group_.bridge; };
+    const auto first = std::ranges::find_if(runs, is_too_wide);
+    if (first == runs.end()) return;
+    cut_off_ = true;
+    for (const Run& run : runs) if (is_too_wide(run)) water_ = std::max(water_, run.to - first->from);
+    const float shore = first->from;
+    std::vector<Spot> before{corners.front()};
+    float so_far = 0;
+    for (std::size_t i = 1; i < corners.size(); ++i) {
+        const float far = distance(corners[i - 1], corners[i]);
+        if (rest_of_way_.empty() && so_far + far >= shore) {
+            const float part = far > 0 ? (shore - so_far) / far : 0;
+            const Spot edge{std::lerp(corners[i - 1].x, corners[i].x, part), std::lerp(corners[i - 1].y, corners[i].y, part)};
+            before.push_back(edge);
+            rest_of_way_.push_back(edge);
+        }
+        if (rest_of_way_.empty()) before.push_back(corners[i]);
+        else rest_of_way_.push_back(corners[i]);
+        so_far += far;
+    }
+    // Not with the nose in the water.
+    float back = 0.8f * unit_;
+    while (before.size() > 1 && back > 0) {
+        const Spot end = before.back(), last = before[before.size() - 2];
+        const float far = distance(last, end);
+        if (far <= back) {
+            before.pop_back();
+        } else {
+            before.back() = {std::lerp(end.x, last.x, back / far), std::lerp(end.y, last.y, back / far)};
+        }
+        back -= far;
+    }
+    if (before.size() < 2) before.push_back(before.back());
+    corners = std::move(before);
+}
+
+bool March::is_on_bridge(Spot place) const {
+    if (voyage_) return voyage_->before->is_on_bridge(place) || voyage_->after->is_on_bridge(place);
+    return std::ranges::any_of(bridges_, [&](const std::vector<Spot>& line) { return std::ranges::any_of(line, [&](Spot spot) { return distance(spot, place) < 0.6f * unit_ + distance(line[0], line[1]); }); });
+}
+
+std::vector<std::vector<Spot>> March::all_bridges() const {
+    if (!voyage_) return bridges_;
+    std::vector<std::vector<Spot>> all = voyage_->before->bridges_;
+    all.insert(all.end(), voyage_->after->bridges_.begin(), voyage_->after->bridges_.end());
+    return all;
+}
+
+// ---------------------------------------------------------------- over the sea
+
+bool March::take_ships(const Body& body, const IsLand& is_land) {
+    const std::int32_t time = group_.arrive - group_.depart;
+    if (!group_.by_ship || body.domain != Domain::land || !stops_ || rest_of_way_.size() < 2 || time < 12) return false;
+    // Where the water ends.
+    double rest = 0;
+    spread_out(rest_of_way_, 2, rest);
+    float so_far = 0;
+    Spot landing = rest_of_way_.back();
+    for (std::size_t i = 1; i < rest_of_way_.size(); ++i) {
+        const float far = distance(rest_of_way_[i - 1], rest_of_way_[i]);
+        if (so_far + far >= water_ && far > 0) {
+            const float part = (water_ - so_far) / far;
+            landing = {std::lerp(rest_of_way_[i - 1].x, rest_of_way_[i].x, part), std::lerp(rest_of_way_[i - 1].y, rest_of_way_[i].y, part)};
+            break;
+        }
+        so_far += far;
+    }
+    const Spot leaving = rest_of_way_.front();
+
+    Voyage voyage;
+    const double load = std::max(1.0, std::floor(time * time_to_load));
+    const double first = way_length_, sea = water_ / ship_speed, last = std::max(0.0, rest - water_);
+    const double each = (time - 2 * load) / std::max(first + sea + last, 1e-6);
+    voyage.boards = group_.depart + std::max(1, static_cast<std::int32_t>(first * each));
+    voyage.sails = voyage.boards + static_cast<std::int32_t>(load);
+    voyage.lands = std::min(group_.arrive - static_cast<std::int32_t>(load) - 1, voyage.sails + std::max(1, static_cast<std::int32_t>(sea * each)));
+    voyage.drives = voyage.lands + static_cast<std::int32_t>(load);
+    if (voyage.lands <= voyage.sails) return false;
+
+    Group leg = group_;
+    leg.by_ship = false;
+    leg.to_places.clear();
+    leg.to = {way_.back().x, way_.back().y};
+    leg.arrive = voyage.boards;
+    leg.camp = Formation::block;
+    leg.face_ahead = true;
+    // A place in between belongs to the side of the sea that it is closer to.
+    std::erase_if(leg.via, [&](const Value& via) { return distance({via[0], via[1]}, way_.back()) > distance({via[0], via[1]}, landing); });
+    voyage.before = std::make_shared<const March>(leg, body, is_land);
+
+    leg = group_;
+    leg.by_ship = false;
+    leg.from_places.clear();
+    std::erase_if(leg.via, [&](const Value& via) { return distance({via[0], via[1]}, way_.back()) <= distance({via[0], via[1]}, landing); });
+    const Spot inland = [&] {  // a bit away from the beach, so there is room for them
+        std::vector<Spot> all = rest_of_way_;
+        const auto even = spread_out(all, 200, rest);
+        const double wanted = std::min(rest, water_ + 2.0 * unit_);
+        return even[static_cast<std::size_t>(std::clamp(wanted / std::max(rest, 1e-6) * 199, 0.0, 199.0))];
+    }();
+    leg.from = {inland.x, inland.y};
+    leg.depart = voyage.drives;
+    voyage.after = std::make_shared<const March>(leg, body, is_land);
+    if (voyage.after->is_cut_off()) return false;
+
+    Group fleet = group_;
+    fleet.by_ship = false;
+    fleet.bridge = 0;
+    fleet.find_way = true;
+    fleet.via.clear();
+    fleet.from_places.clear();
+    fleet.to_places.clear();
+    fleet.count = (group_.count + static_cast<int>(deck.size()) - 1) / static_cast<int>(deck.size());
+    fleet.length = group_.length * ship_size;
+    fleet.from = {leaving.x, leaving.y};
+    fleet.to = {landing.x, landing.y};
+    fleet.depart = voyage.sails;
+    fleet.arrive = voyage.lands;
+    fleet.march = Formation::line;
+    fleet.camp = Formation::line;
+    fleet.spacing = 1;
+    fleet.face_ahead = true;
+    voyage.ships = std::make_shared<const March>(fleet, Body{.domain = Domain::sea, .width = ship_width, .size = body.size}, is_land);
+    if (voyage.ships->is_cut_off()) return false;  // it was only a lake
+    voyage_ = std::move(voyage);
+    cut_off_ = false;
+    return true;
+}
+
+int March::ships() const { return voyage_ ? voyage_->ships->group_.count : 0; }
+float March::ship_length() const { return ship_size; }
+Stand March::ship_at(int ship, double frame, float size) const { return voyage_->ships->at(ship, frame, size); }
+bool March::is_carried(int, double frame) const { return voyage_ && frame > voyage_->boards && frame < voyage_->drives; }
+
+Stand March::on_deck(int member, double frame, float size) const {
+    const Stand ship = ship_at(member / static_cast<int>(deck.size()), frame, size);
+    const Slot& slot = deck[static_cast<std::size_t>(member) % deck.size()];
+    const float length = group_.length * size * ship_size, angle = ship.heading * static_cast<float>(pi) / 180;
+    const float c = std::cos(angle), s = std::sin(angle);
+    Stand stand = ship;
+    stand.x += (slot.forward * c - slot.side * s) * length;
+    stand.y += (slot.forward * s + slot.side * c) * length;
+    stand.speed = 0;
+    return stand;
+}
+
+Stand March::crossing(int member, double frame, float size) const {
+    const Voyage& voyage = *voyage_;
+    if (frame <= voyage.boards) return voyage.before->at(member, frame, size);
+    const float driven = voyage.before->at(member, voyage.boards, size).travelled;
+    if (frame >= voyage.drives) {
+        Stand stand = voyage.after->at(member, frame, size);
+        stand.travelled += driven;
+        return stand;
+    }
+    if (frame >= voyage.sails && frame <= voyage.lands) {
+        Stand stand = on_deck(member, frame, size);
+        stand.travelled = driven;
+        return stand;
+    }
+    // Onto the ship over its stern, or off it over its bow, one row after the other.
+    const bool boards = frame < voyage.sails;
+    const Stand from = boards ? voyage.before->at(member, voyage.boards, size) : on_deck(member, voyage.lands, size);
+    const Stand to = boards ? on_deck(member, voyage.sails, size) : voyage.after->at(member, voyage.drives, size);
+    const Stand ship = ship_at(member / static_cast<int>(deck.size()), boards ? voyage.sails : voyage.lands, size);
+    const float length = group_.length * size * ship_size, angle = ship.heading * static_cast<float>(pi) / 180;
+    const float side = deck[static_cast<std::size_t>(member) % deck.size()].side * length, along = (boards ? -0.62f : 0.62f) * length;
+    const Spot gate{ship.x + std::cos(angle) * along - std::sin(angle) * side, ship.y + std::sin(angle) * along + std::cos(angle) * side};
+    const std::vector<Spot> line{{from.x, from.y}, gate, {to.x, to.y}};
+    const float first = distance(line[0], line[1]), all = std::max(first + distance(line[1], line[2]), 1e-4f);
+    const auto walk = [&](float far) {
+        far = std::clamp(far, 0.0f, all);
+        const std::size_t i = far <= first ? 0 : 1;
+        const float part = i == 0 ? far / std::max(first, 1e-4f) : (far - first) / std::max(all - first, 1e-4f);
+        return Spot{std::lerp(line[i].x, line[i + 1].x, part), std::lerp(line[i].y, line[i + 1].y, part)};
+    };
+    const double time = boards ? voyage.sails - voyage.boards : voyage.drives - voyage.lands;
+    const double done = (frame - (boards ? voyage.boards : voyage.lands)) / time;
+    const double late = 0.35 * static_cast<double>(static_cast<std::size_t>(member) % deck.size()) / static_cast<double>(deck.size() - 1);
+    const float far = all * static_cast<float>(smooth((done - late) / 0.65));
+    const Spot now = walk(far), behind = walk(far - 0.4f * unit_), ahead = walk(far + 0.4f * unit_);
+    Stand stand{.x = now.x, .y = now.y};
+    const float going = distance(behind, ahead) > 1e-4f ? std::atan2(ahead.y - behind.y, ahead.x - behind.x) * 180.0f / static_cast<float>(pi) : from.heading;
+    // It turns while it starts and while it stops.
+    const float turn = std::min(1.2f * unit_, 0.4f * all);
+    const auto leaves = static_cast<float>(smooth(far / turn)), arrives = static_cast<float>(smooth(1 - (all - far) / turn));
+    stand.heading = from.heading + std::remainder(going - from.heading, 360.0f) * leaves;
+    stand.heading += std::remainder(to.heading - stand.heading, 360.0f) * arrives;
+    stand.speed = far > 0.001f * all && far < 0.999f * all ? 0.8f : 0.0f;
+    stand.travelled = driven + (boards ? far - all : far) / (group_.length * size);
+    return stand;
 }
 
 March::Place March::direction(double distance) const {
@@ -313,12 +553,7 @@ March::Place March::on_way(double distance) const {
 
 // ---------------------------------------------------------------- places
 
-bool March::fits(Spot place, float heading) const {
-    if (!is_bad_) return true;
-    const float angle = heading * static_cast<float>(pi) / 180, x = std::cos(angle) * unit_, y = std::sin(angle) * unit_;
-    for (const float part : {-0.5f, 0.0f, 0.5f}) if (is_bad_({place.x + x * part, place.y + y * part})) return false;
-    return true;
-}
+bool March::fits(Spot place, float heading) const { return stands_well(is_bad_, {place.x, place.y, heading, unit_, unit_ * body_width_ * 0.3f}); }
 
 // Places that are taken, or on the wrong ground, or cannot be reached, move to the nearest one that is fine.
 std::vector<Spot> March::find_room(const std::vector<Spot>& wanted, const std::vector<Spot>& taken, Spot middle, float heading, float room, float extent) const {
@@ -439,7 +674,10 @@ void March::make_lanes(const Body& body, bool last_to_the_edge) {
         const float sign = hand == 0 ? -1.0f : 1.0f;
         for (std::size_t i = 0; i < way_.size(); ++i) {
             const Place ahead = direction(way_length_ * static_cast<double>(i) / static_cast<double>(way_.size() - 1));
-            if (is_bad_(way_[i])) continue;  // there is no other way here, so it does not matter
+            if (is_bad_(way_[i])) {  // there is no other way here, so it does not matter. But a bridge is narrow
+                if (!bridges_.empty()) parts[i] = 0;
+                continue;
+            }
             float free = 0;
             const float edge = 0.5f * body.width + 0.1f;
             while (free < half + edge) {
@@ -802,6 +1040,7 @@ March::Place March::place(int member, double frame, float size) const {
 
 Stand March::at(int member, double frame, float size) const {
     member = std::clamp(member, 0, group_.count - 1);
+    if (voyage_) return crossing(member, frame, size);
     const Place now = place(member, frame, size);
     const Place before = place(member, frame - 1.0, size), after = place(member, frame + 1.0, size);
     const float x = after.x - before.x, y = after.y - before.y;
@@ -844,11 +1083,19 @@ Stand March::at(int member, double frame, float size) const {
 }
 
 Value March::way(double part) const {
+    if (voyage_) {
+        const double before = voyage_->before->way_length_, sea = voyage_->ships->way_length_, after = voyage_->after->way_length_;
+        const double far = std::clamp(part, 0.0, 1.0) * (before + sea + after);
+        if (far <= before) return voyage_->before->way(far / std::max(before, 1e-6));
+        if (far <= before + sea) return voyage_->ships->way((far - before) / std::max(sea, 1e-6));
+        return voyage_->after->way((far - before - sea) / std::max(after, 1e-6));
+    }
     const Place place = on_way(std::clamp(part, 0.0, 1.0) * way_length_);
     return {place.x, place.y};
 }
 
 double March::arrival(int member) const {
+    if (voyage_) return voyage_->after->arrival(member);
     if (traffic_) {
         const double wanted = traffic_->arrives(std::clamp(member, 0, group_.count - 1));
         double early = group_.depart, late = group_.arrive;
@@ -859,12 +1106,19 @@ double March::arrival(int member) const {
 }
 
 double March::progress(double frame) const {
+    if (voyage_) {
+        const double before = voyage_->before->way_length_, sea = voyage_->ships->way_length_, after = voyage_->after->way_length_;
+        const double far = frame <= voyage_->sails ? before * voyage_->before->progress(frame)
+                           : frame <= voyage_->drives ? before + sea * voyage_->ships->progress(frame) : before + sea + after * voyage_->after->progress(frame);
+        return std::clamp(far / std::max(before + sea + after, 1e-6), 0.0, 1.0);
+    }
     if (traffic_) return std::clamp(traffic_->leader(traffic_time(frame)) * unit_ / std::max(way_length_, 1e-6), 0.0, 1.0);
     const double done = (frame - group_.depart) / (group_.arrive - group_.depart);
     return std::clamp(driven(done), 0.0, 1.0);
 }
 
 Value March::start_place(int member, float size) const {
+    if (voyage_) return voyage_->before->start_place(member, size);
     if (const auto by_hand = group_.from_places.find(member); by_hand != group_.from_places.end()) return by_hand->second;
     member = std::clamp(member, 0, group_.count - 1);
     const Place place = traffic_ ? this->place(member, group_.depart, size) : marching(member, 0.0, size);
@@ -872,6 +1126,7 @@ Value March::start_place(int member, float size) const {
 }
 
 Value March::end_place(int member, float size) const {
+    if (voyage_) return voyage_->after->end_place(member, size);
     if (const auto by_hand = group_.to_places.find(member); by_hand != group_.to_places.end()) return by_hand->second;
     member = std::clamp(member, 0, group_.count - 1);
     if (traffic_) {

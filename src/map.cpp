@@ -15,6 +15,7 @@
 #include "include/core/SkShader.h"
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkGradient.h"
+#include "battle_card.hpp"
 #include "map_icons.hpp"
 #include "map_look.hpp"
 #include "shake.hpp"
@@ -475,6 +476,44 @@ SkMatrix still_map_matrix(const Scene& scene, double frame) {
     return matrix;
 }
 
+// The small cards of the game above the battles, with the numbers from when the world was pulled. The biggest battles
+// come first. Where there is no room for a card, only the mark stays: come closer to see it.
+static void draw_battle_cards(SkCanvas& canvas, const MapArt& art, const World& world, const MapLayer& map, const std::vector<warera::Battle>& battles,
+                              const SkMatrix& matrix, float unit, std::vector<SkRect>& marks) {
+    const auto damage = [](const warera::Battle* battle) {
+        double sum = 0;
+        for (const animation::BattleRound& round : battle->card.rounds) sum += round.defender_damage + round.attacker_damage;
+        return sum;
+    };
+    std::vector<const warera::Battle*> known;
+    for (const warera::Battle& battle : battles) if (!battle.card.rounds.empty()) known.push_back(&battle);
+    std::ranges::stable_sort(known, std::ranges::greater{}, damage);
+    const float wide = map_look::battle_card_width * unit;
+    for (const warera::Battle* battle : known) {
+        animation::BattleCard card = battle->card;
+        card.small = true;
+        card.start = 0;
+        card.end = 100000;  // and drawn just before that: the last round is still being fought
+        const SkPoint place = matrix.mapPoint(world.regions[at(battle->region)].label);
+        const SkRect size = battle_card::bounds(card, wide);
+        const float above = place.y() - (map_look::battle_size + 3) * unit - size.bottom();
+        const SkRect box = size.makeOffset(place.x(), above);
+        if (!SkRect::Intersects(box, canvas.getLocalClipBounds()) || std::ranges::any_of(marks, [&](const SkRect& other) { return SkRect::Intersects(other, box); })) continue;
+        marks.push_back(box);
+        battle_card::Look look{.font = art.font, .flags = art.flags, .defender = {}, .attacker = {}};
+        for (auto& [side, id] : {std::pair{&look.defender, &battle->defender}, std::pair{&look.attacker, &battle->attacker}}) {
+            const warera::Country* country = world.country(*id);
+            if (!country) continue;
+            side->color = country_unit_color(world, map, *id);
+            if (const auto flag = art.flag_places.find(country->code); flag != art.flag_places.end()) side->flag = flag->second;
+        }
+        canvas.save();
+        canvas.translate(place.x(), above);
+        battle_card::draw(canvas, card, wide, look, 99990, 30);
+        canvas.restore();
+    }
+}
+
 void draw_map(SkCanvas& canvas, const MapArt& art, const World& world, const Scene& scene, double frame) {
     const MapLayer& map = scene.map;
     const Countries countries{world, map};
@@ -512,7 +551,7 @@ void draw_map(SkCanvas& canvas, const MapArt& art, const World& world, const Sce
         const int region = world.region_index(attack.region);
         if (region < 0 || frame < attack.start || (attack.end >= 0 && frame >= attack.end)) continue;
         if (owners[at(region)] == world.country_index(attack.attacker)) continue;
-        battles.push_back({.from = world.region_index(attack.from), .region = region, .attacker = attack.attacker, .defender = {}});
+        battles.push_back({.from = world.region_index(attack.from), .region = region, .attacker = attack.attacker, .defender = {}, .card = {}});
     }
 
     SkPathBuilder coast, fronts;
@@ -633,6 +672,8 @@ void draw_map(SkCanvas& canvas, const MapArt& art, const World& world, const Sce
         const float size = map_look::battle_size * unit;
         marks.push_back(SkRect::MakeLTRB(place.x() - size, place.y() - size, place.x() + size, place.y() + size));
     }
+
+    if (map.battle_cards) draw_battle_cards(canvas, art, world, map, battles, matrix, unit, marks);
 
     // From far away the countries have names, and from near their regions.
     const float near = !map.region_names ? 0.0f : !map.country_names ? 1.0f : smooth(map_look::regions_from, map_look::regions_full, zoom);
