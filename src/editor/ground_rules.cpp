@@ -84,8 +84,8 @@ void settle(Editor& editor, Group& group) {
         return move;
     };
     if (!editor.scene.path_of(group.follows)) {
-        move_handle(group, {HandleKind::from, 0}, moved(group.from));
-        move_handle(group, {HandleKind::to, 0}, moved(group.to));
+        if (group.from_base == 0) move_handle(group, {HandleKind::from, 0}, moved(group.from));  // a base stands where it wants
+        if (group.to_base == 0) move_handle(group, {HandleKind::to, 0}, moved(group.to));
         for (std::size_t i = 0; i < group.via.size(); ++i) move_handle(group, {HandleKind::via, static_cast<int>(i)}, moved(group.via[i]));
     }
     for (auto& [member, place] : group.from_places) move_handle(group, {HandleKind::start_place, member}, moved(place));

@@ -100,8 +100,9 @@ void show_answers(const std::vector<Answer>& answers) {
 
 void show_unit(Editor& editor, const json& unit) {
     ImGui::SeparatorText(unit.value("name", "?").c_str());
-    if (ui::main_button("Put this unit in the film", {-FLT_MIN, 0})) add_military_unit(editor, unit);
-    ImGui::SetItemTooltip("Then click in the preview where it should be. Ask them before you publish their picture");
+    if (ui::main_button("Put its base in the film", {-FLT_MIN, 0})) load_unit(editor, unit.value("_id", ""));
+    ImGui::SetItemTooltip("With all its members. Then click where it should be, and send units out of it.\nAsk them before you publish their names and picture");
+    if (ui::wide_button("Only its picture")) add_military_unit(editor, unit);
     if (editor.assets.world) {
         const warera::Country* country = editor.assets.world->country(unit.value("country", ""));
         ImGui::Text("Country: %s", country ? country->name.c_str() : "?");
@@ -117,11 +118,12 @@ void show_profile(Editor& editor) {
     const json& player = window.player;
     if (player.value("is_unit", false)) return show_unit(editor, player);
     const std::string id = player.value("_id", "");
-    const std::string unit = player.value("mu", "");
+    const std::string unit = player.contains("mu") && player["mu"].is_string() ? player["mu"].get<std::string>() : "";
 
     ImGui::SeparatorText(player.value("username", "?").c_str());
     if (ui::main_button("Put this player in the film", {-FLT_MIN, 0})) add_player(editor, player);
     ImGui::SetItemTooltip("Then click in the preview where they should be. Ask players before you publish their picture");
+    if (!unit.empty() && ui::wide_button("Put their military unit in the film")) load_unit(editor, unit);
     if (editor.assets.world) {
         const warera::Country* country = editor.assets.world->country(player.value("country", ""));
         ImGui::Text("Country: %s", country ? country->name.c_str() : "?");

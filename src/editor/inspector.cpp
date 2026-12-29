@@ -387,6 +387,7 @@ static ImU32 list_color(const Editor& editor, const Object& object) {
     if (object.shape == Shape::camera) return camera_color(editor, object.id);
     if (object.shape == Shape::path) return IM_COL32(120, 200, 255, 255);
     if (object.shape == Shape::battle) return IM_COL32(222, 110, 84, 255);
+    if (object.shape == Shape::base) return IM_COL32(160, 200, 120, 255);
     if (object.shape == Shape::image || object.shape == Shape::player) return IM_COL32(190, 150, 235, 255);
     const Value color = object.track(Property::color).at(editor.frame);
     return ImGui::ColorConvertFloat4ToU32({color[0], color[1], color[2], 1});
@@ -456,11 +457,14 @@ static bool show_title(Editor& editor, std::string& name, const char* fallback, 
 static void show_object_inspector(Editor& editor, Object& object) {
     const units::UnitInfo* unit = object.shape == Shape::unit ? units::find(object.unit) : nullptr;
     const char* kind = shape_names[static_cast<std::size_t>(object.shape)];
+    const int id = object.id;
     if (!show_title(editor, object.name, "Object", kind)) return;
     show_problem(editor, object.id);
     if (object.shape == Shape::path) show_path(editor, object);
     else if (object.shape == Shape::battle) show_battle(editor, object);
+    else if (object.shape == Shape::base) show_base(editor, object);
     else if (ui::section(object.shape == Shape::unit || object.shape == Shape::text || object.shape == Shape::image || object.shape == Shape::player ? kind : "Shape")) show_shape(editor, object);
+    if (editor.selected_object != id) return;  // something was added, and the object may be somewhere else now
     show_usual_size(editor, object);
 
     if (ui::section("Animate")) {

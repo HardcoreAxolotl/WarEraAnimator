@@ -102,6 +102,7 @@ static std::optional<Problem> look_at(const Scene& scene, const Object& object, 
     std::ranges::sort(frames);
     const float size = object.width * (object.parent == 0 ? scene.map.things : 1.0f);
     for (const std::int32_t frame : frames) {
+        if (scene.out_of_base(object, frame) <= 0) continue;
         const Scene::MapPlace here = scene.map_place(object, frame), soon = scene.map_place(object, frame + 1), before = scene.map_place(object, frame - 1);
         const bool moves = std::hypot(soon.x - here.x, soon.y - here.y) + std::hypot(here.x - before.x, here.y - before.y) > 0.002f * size;
         // A bit smaller than when it is placed, or rounding would make problems.
@@ -130,7 +131,7 @@ static std::optional<Problem> look_at(const Scene& scene, const Group& original,
     for (int i = 0; i <= looks; ++i) {
         const double frame = first + (last - first) * i / static_cast<double>(looks);
         for (int member = 0; member < group.count; ++member) {
-            if (march->is_carried(member, frame)) continue;
+            if (march->is_carried(member, frame) || march->shown(member, frame, body.size) <= 0) continue;
             const Stand stand = march->at(member, frame, body.size);
             if (!is_bad({stand.x, stand.y}) || march->is_on_bridge({stand.x, stand.y}) || is_speck(is_bad, {stand.x, stand.y}, group.length * body.size)) continue;
             const int path = route ? group.follows : 0;

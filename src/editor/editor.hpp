@@ -31,6 +31,7 @@
 #include "warera/battles.hpp"
 #include "warera/history.hpp"
 #include "warera/keys.hpp"
+#include "warera/units.hpp"
 #include "warera/world.hpp"
 
 enum class FileAction { open, save, export_video, image, sound };
@@ -102,6 +103,30 @@ struct PlayersWindow {
     Task<std::vector<Answer>> public_task, private_task;
     std::vector<Answer> public_answers, private_answers;
     std::string chosen_key;  // an id, or empty to let the editor choose
+};
+
+// The military units of the game. See units_window.cpp.
+struct UnitsWindow {
+    bool open = false;
+    int replaces = 0;  // the base that gets the chosen unit. 0: a new one
+    Task<std::vector<warera::RealUnit>> reading;
+    std::vector<warera::RealUnit> all;  // kept until the editor closes
+    warera::UnitFilter filter;
+    char player[64] = "";
+    Task<std::vector<warera::FoundPlayer>> player_search;
+    std::vector<warera::FoundPlayer> players;
+    bool players_searched = false;
+    std::string member_name;  // of the one in the filter
+    std::string chosen;       // the id of a unit
+    Task<warera::LoadedUnit> loading;
+    int loading_for = 0;
+    bool at_home = false;
+};
+
+// What was last sent out of a military unit. See base_editor.cpp.
+struct Sending {
+    int count = 5, waves = 1;
+    float seconds = 3;  // from one wave to the next
 };
 
 struct ReportWindow {
@@ -267,6 +292,8 @@ struct Editor {
     HistoryWindow history_window;
     Sounds sounds;
     PlayersWindow players_window;
+    UnitsWindow units_window;
+    Sending sending;
     SettingsWindow settings_window;
     ReportWindow report_window;
     Rules rules;
@@ -349,8 +376,8 @@ void show_battle(Editor& editor, animation::Object& object);  // its Inspector
 bool own_card(Editor& editor, const std::string& region);
 std::string card_at(const Editor& editor, SkPoint point);  // the region of the card here, or nothing
 bool has_map_card(const Editor& editor, const std::string& region);
-void own_all_cards(Editor& editor);
-void show_battle_flow(Editor& editor, animation::Object& object);  // the end result, and the graph of how it gets there  // that can be seen now
+void own_all_cards(Editor& editor);  // that can be seen now
+void show_battle_flow(Editor& editor, animation::Object& object);  // the end result, and the graph of how it gets there
 void show_map_card(Editor& editor, int region);  // in the Inspector of a region
 void show_history(Editor& editor);                          // a part of the World window
 
@@ -385,6 +412,26 @@ void add_last_unit(Editor& editor);
 void add_last_group(Editor& editor);
 void add_path(Editor& editor);
 void add_battle(Editor& editor);
+
+// See base_editor.cpp: military units on the board, and what comes out of them.
+animation::Object& add_base(Editor& editor, const warera::LoadedUnit* real = nullptr);  // without a real one it is made up
+void show_base(Editor& editor, animation::Object& base);  // its Inspector
+void show_send_menu(Editor& editor, int base);            // lines for the right mouse button
+void send_units(Editor& editor, int base, const units::UnitInfo& unit);  // the next click says where to
+void send_path(Editor& editor, int base);
+void attack_from(Editor& editor, const animation::Object& base);
+void show_base_choice(Editor& editor, const char* label, int& id, const char* nobody);
+void show_waves(const Editor& editor, animation::Group& group);
+void update_bases(Editor& editor);  // the ends of paths and groups stay at their bases
+const animation::Object* base_at(const Editor& editor, SkPoint point);  // at this point of the picture, or nullptr
+const animation::Object* base_in(const Editor& editor, const std::string& region, const std::string& country);
+bool is_at_coast(const Editor& editor, const animation::Object& base);
+// An end of a path or a group was put at this point: connects it to the base there, or takes it away from its base.
+void attach_end(Editor& editor, int& end, int other_end, SkPoint point);
+// See units_window.cpp.
+void open_units_window(Editor& editor, int replaces = 0);
+void show_units_window(Editor& editor);
+void load_unit(Editor& editor, const std::string& id, int replaces = 0, bool at_home = false);
 
 // See actions.cpp. "Selected" is every selected object and group.
 void duplicate_selected(Editor& editor);

@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <string>
 
+#include "animation/base.hpp"
 #include "animation/links.hpp"
+#include "group_render.hpp"
 #include "units.hpp"
 #include "warera/world.hpp"
 
@@ -99,6 +101,24 @@ Scene make_demo_scene() {
     const SkPoint end = warera::project(19.0, 30.0);
     overview.view.set_key(430, Camera{.x = end.x(), .y = end.y(), .zoom = close_zoom * 0.42}.value());
 
+    // ---------------------------------------------------------------- military units
+    // Two bases with made-up members. Egypt's army comes out of the first one, and Libya's supplies drive into the other.
+    const auto add_base = [&](const std::string& name, const std::string& country, Value where, int level, int people) {
+        Object& base = scene.add(Shape::base, name);
+        base.on_map = true;
+        base.width = 190 * units::board_scale;
+        base.track(Property::position).base = where;
+        base.player.name = name;
+        base.player.country = country;
+        base.player.is_unit = true;
+        base.army = {.people = made_up_members(people, base.id), .headquarters = level, .dormitories = level, .type = "State Army", .announcement = ""};
+        base.player.members = people;
+        return base.id;
+    };
+    const int falcons = add_base("Nile Falcons", egypt, place(28.6, 30.2), 5, 24), foxes = add_base("Sand Foxes", libya, place(19.6, 28.3), 3, 14);
+    scene.find(falcons)->army.announcement = "To the coast!";
+    scene.find(falcons)->army.show_announcement = true;
+
     // ---------------------------------------------------------------- armies
     Group& defenders = add_group(scene, "Tank", "Libya's tanks", libya, 8, place(17.8, 28.6), place(20.9, 30.4), 20, 135);
     defenders.camp = Formation::echelon;
@@ -108,10 +128,14 @@ Scene make_demo_scene() {
     attackers.march = Formation::two_columns;
     attackers.camp = Formation::wedge;
     attackers.losses = 2;
+    attackers.from_base = falcons;  // in two waves
+    attackers.waves = 2;
+    attackers.wave_gap = 22;
 
-    Group& convoy = add_group(scene, "Truck", "Supplies", libya, 5, place(15.6, 28.2), place(19.6, 28.6), 60, 300);
+    Group& convoy = add_group(scene, "Truck", "Supplies", libya, 5, place(15.6, 28.2), place(19.6, 28.3), 60, 300);
     convoy.via = {place(17.6, 27.8)};
     convoy.flags = convoy.route = true;
+    convoy.to_base = foxes;
 
     // Crete is in the way, so they sail around it.
     Group& fleet = add_group(scene, "Warship", "Greece's fleet", greece, 4, place(25.7, 35.8), place(21.0, 33.7), 0, 165);
@@ -126,6 +150,7 @@ Scene make_demo_scene() {
 
     Group& jets = add_group(scene, "Jet", "Air cover", egypt, 3, place(31.0, 32.6), place(24.0, 32.0), 100, 180);
     jets.after = AfterArrival::circle;
+    jets.from_base = falcons;
 
     // Where they come down, the picture shakes.
     Group& missiles = add_group(scene, "Missile", "Missiles", greece, 4, place(21.0, 33.7), place(20.6, 30.5), 225, 262);
@@ -296,5 +321,6 @@ Scene make_demo_scene() {
     add_marker("Egypt attacks", {0.93f, 0.36f, 0.33f, 1}, {war_of(egypt)});
     add_marker("Greece attacks", {0.36f, 0.68f, 0.95f, 1}, {war_of(greece)});
     add_marker("Tanks on the beach", {0.95f, 0.72f, 0.25f, 1}, {{landing_force.id}, true});
+    connect_bases(scene, body_of, {});
     return scene;
 }

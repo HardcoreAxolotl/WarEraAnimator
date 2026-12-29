@@ -20,6 +20,12 @@ float group_size(const animation::Scene& scene, const animation::Group& group, d
 SkPoint goal_of(const animation::Scene& scene, const animation::Group& group);  // in map units
 SkMatrix group_matrix(const animation::Scene& scene, double frame);  // from map units to the picture
 
+// How something looks while it drives out of a military unit, or into one. `out` goes from 0 to 1. See March::shown().
+inline float gate_opacity(float out) { return out >= 1 ? 1.0f : out <= 0 ? 0.0f : out * 2 < 1 ? out * 2 : 1.0f; }
+inline float gate_size(float out) { return out >= 1 ? 1.0f : 0.55f + 0.45f * (out < 0 ? 0 : out); }
+// 1 while something drives through its gates, 0 when nothing did for a while.
+float base_is_busy(const Assets& assets, const animation::Scene& scene, const animation::Object& base, double frame);
+
 // A box in the picture around everyone who is there at this moment. Empty if nobody is.
 SkRect group_box(const Assets& assets, const animation::Scene& scene, const animation::Group& group, double frame);
 

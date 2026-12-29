@@ -43,6 +43,8 @@ struct Path {
     AfterLast after = AfterLast::stay;  // stay, loop or ping_pong
     SpeedGraph speed;
     PathLine line = PathLine::hidden;  // in the film. In the editor you always see it
+    // The ids of military units, or 0. Whatever travels on it comes out of the first one, and vanishes in the other.
+    int from_base = 0, to_base = 0;
 
     double progress(double frame) const;  // where on the path one is, from 0 to 1
     bool goes_back(double frame) const;   // on its way back, with ping_pong

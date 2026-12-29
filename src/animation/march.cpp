@@ -33,6 +33,9 @@ constexpr std::array<Slot, 4> deck{Slot{0.14f, -0.105f}, Slot{0.14f, 0.105f}, Sl
 
 // ----------------------------------------------------------------
 
+constexpr float gate = 0.9f;             // so far from the middle of a base they are fully there, in unit lengths
+constexpr double most_waiting = 0.75;  // the last wave leaves after this part of the time, or it could not arrive
+
 constexpr double pi = std::numbers::pi;
 
 double smooth(double t) {
@@ -166,6 +169,8 @@ std::optional<Route> route_of(const Scene& scene, Group& group) {
     if (!path || !scene.on_board(*path) || path->path.points.size() < 2) return std::nullopt;
     group.depart = path->path.depart;
     group.arrive = path->path.arrive;
+    group.from_base = path->path.from_base;
+    group.to_base = path->path.to_base;
     Route route{.points = {}, .speed = path->path.speed};
     Object walker;  // walks along the path at a steady pace, to see where it goes
     walker.follows = path->id;
@@ -206,6 +211,12 @@ March::March(const Group& group, const Body& body, const IsLand& is_land, std::o
     group_.count = std::clamp(group_.count, 1, 200);
     group_.length = std::max(group_.length, 0.001f);
     group_.arrive = std::max(group_.arrive, group_.depart + 1);
+    // Missiles hit a base, everybody else goes into it.
+    if (group_.after == AfterArrival::explode) group_.to_base = 0;
+    if (group_.to_base != 0) group_.after = body.domain == Domain::air ? AfterArrival::fly_on : AfterArrival::stand;
+    if (group_.from_base != 0) group_.from_places.clear();
+    if (group_.to_base != 0) group_.to_places.clear();
+    if (group_.from_base != 0 || group_.to_base != 0) group_.march = Formation::column;  // the gate is narrow
     stops_ = group_.after == AfterArrival::stand;
     settles_ = group_.after == AfterArrival::explode;
     body_width_ = body.width;
@@ -235,10 +246,12 @@ March::March(const Group& group, const Body& body, const IsLand& is_land, std::o
         find_way(body);
     }
     if (cut_off_) group_.to_places.clear();  // they are on the other side
+    if (cut_off_) group_.to_base = 0;
+    if (group_.from_base != 0) leave_one_by_one();
     give_places(body);
     if (stops_) {
         make_lanes(body, false);
-        if (traffic_->squeezed() > 0) {
+        if (traffic_->squeezed() > 0 && group_.to_base == 0) {
             // The first ones were in the way of the last ones. Share out the places in another way.
             auto before = std::tuple{std::move(lanes_), std::move(traffic_), std::move(centers_), camp_};
             make_lanes(body, true);
@@ -364,6 +377,55 @@ std::vector<std::vector<Spot>> March::all_bridges() const {
     return all;
 }
 
+// ---------------------------------------------------------------- out of a base
+
+// They stand in a column that begins in the base and goes back from there. Nobody sees it: whoever has not come out
+// yet is not shown. A pause between two waves is a hole in the column. What flies simply leaves later.
+void March::leave_one_by_one() {
+    const int waves = std::clamp(group_.waves, 1, group_.count), each = (group_.count + waves - 1) / waves;
+    const double time = group_.arrive - group_.depart, gap = gap_behind * std::max(1.0f, group_.spacing), length = std::max(way_length_ / unit_, 1.0);
+    // From the first one of a wave to the first one of the next, compared to the whole time.
+    const double pause = std::min(static_cast<double>(std::max(0, group_.wave_gap)) / time, most_waiting / std::max(1, waves - 1));
+    if (stops_) {
+        // The whole column has to drive past the gate in time, so a longer one drives faster, and needs a longer hole.
+        const double column = length + (each - 1) * gap + 5;  // and speeding up takes some time too
+        const double hole = std::max(each * gap, pause * column / (1 - pause * (waves - 1)));
+        // The first wave speeds up in front of the gate, the others come through it with full speed.
+        const double lost = std::min(std::clamp(0.1 * length, 1.2, 8.0) - 0.5, hole - each * gap);
+        for (int i = 0; i < group_.count; ++i) slots_[static_cast<std::size_t>(i)] = {static_cast<float>(-(i % each * gap + i / each * hole - (i >= each ? lost : 0.0))), 0};
+        return;
+    }
+    const double one = std::min(gap / length, most_waiting / std::max(1, group_.count));
+    delay_.clear();
+    for (int i = 0; i < group_.count; ++i) {
+        slots_[static_cast<std::size_t>(i)] = {};
+        delay_.push_back(time * (i % each * one + i / each * std::max(pause, each * one)));
+    }
+    longest_delay_ = std::ranges::max(delay_);
+    if (const double most = most_waiting * time; longest_delay_ > most) {
+        for (double& delay : delay_) delay *= most / longest_delay_;
+        longest_delay_ = most;
+    }
+}
+
+double March::along(int member, double frame, float size) const {
+    if (!traffic_) return distance_at(member, frame) + slots_[static_cast<std::size_t>(member)].forward * group_.length * size;
+    const Lane& lane = lanes_[static_cast<std::size_t>(member)];
+    const float index = std::clamp(traffic_->done(member, traffic_time(frame)) / lane.step, 0.0f, static_cast<float>(lane.along.size() - 1));
+    const std::size_t i = std::min(static_cast<std::size_t>(index), lane.along.size() - 2);
+    return std::lerp(lane.along[i], lane.along[i + 1], index - static_cast<float>(i)) * unit_;
+}
+
+float March::shown(int member, double frame, float size) const {
+    if (voyage_) return frame <= voyage_->boards ? voyage_->before->shown(member, frame, size) : frame >= voyage_->drives ? voyage_->after->shown(member, frame, size) : 1.0f;
+    if (group_.from_base == 0 && group_.to_base == 0) return 1;
+    const double now = along(std::clamp(member, 0, group_.count - 1), frame, size), reach = std::min(static_cast<double>(gate * unit_), 0.45 * way_length_);
+    double out = 1;
+    if (group_.from_base != 0) out = std::min(out, now / std::max(reach, 1e-6) - 0.02);
+    if (group_.to_base != 0) out = std::min(out, (way_length_ - now) / std::max(reach, 1e-6));
+    return out >= 0.98 ? 1.0f : static_cast<float>(std::max(0.0, out));
+}
+
 // ---------------------------------------------------------------- over the sea
 
 bool March::take_ships(const Body& body, const IsLand& is_land) {
@@ -397,6 +459,7 @@ bool March::take_ships(const Body& body, const IsLand& is_land) {
 
     Group leg = group_;
     leg.by_ship = false;
+    leg.to_base = 0;
     leg.to_places.clear();
     leg.to = {way_.back().x, way_.back().y};
     leg.arrive = voyage.boards;
@@ -408,6 +471,7 @@ bool March::take_ships(const Body& body, const IsLand& is_land) {
 
     leg = group_;
     leg.by_ship = false;
+    leg.from_base = 0;
     leg.from_places.clear();
     std::erase_if(leg.via, [&](const Value& via) { return distance({via[0], via[1]}, way_.back()) <= distance({via[0], via[1]}, landing); });
     const Spot inland = [&] {  // a bit away from the beach, so there is room for them
@@ -423,6 +487,7 @@ bool March::take_ships(const Body& body, const IsLand& is_land) {
 
     Group fleet = group_;
     fleet.by_ship = false;
+    fleet.from_base = fleet.to_base = 0;
     fleet.bridge = 0;
     fleet.find_way = true;
     fleet.via.clear();
@@ -600,7 +665,9 @@ std::vector<Spot> March::find_room(const std::vector<Spot>& wanted, const std::v
 
 void March::give_places(const Body& body) {
     const int count = group_.count;
-    if (body.domain != Domain::air || settles_) {
+    if (!delay_.empty()) {
+        // Out of a base: that is known already.
+    } else if (body.domain != Domain::air || settles_) {
         // The first ones leave first, or the ones behind would drive into them.
         const auto [last, first] = std::ranges::minmax(slots_, {}, &Slot::forward);
         const float long_way = first.forward - last.forward;
@@ -615,6 +682,19 @@ void March::give_places(const Body& body) {
     const double angle = facing_ * pi / 180.0;
     const auto c = static_cast<float>(std::cos(angle)), s = static_cast<float>(std::sin(angle));
 
+    if (group_.to_base != 0) {
+        // Into the base and on, so that the last one gets in too. The first one drives farthest.
+        std::vector<int> order;
+        for (int i = 0; i < count; ++i) order.push_back(i);
+        std::ranges::stable_sort(order, std::ranges::greater{}, [&](int i) { return slots_[static_cast<std::size_t>(i)].forward; });
+        camp_.assign(static_cast<std::size_t>(count), Offset{});
+        const Spot end = way_.back();
+        for (int rank = 0; rank < count; ++rank) {
+            const float far = 0.3f + static_cast<float>(count - 1 - rank) * gap_behind;
+            camp_[static_cast<std::size_t>(order[static_cast<std::size_t>(rank)])] = {(end.x - group_.to[0]) / unit_ + ahead.x * far, (end.y - group_.to[1]) / unit_ + ahead.y * far};
+        }
+        return;
+    }
     std::vector<int> free_units;
     std::vector<Spot> taken, wanted;
     for (const auto& [member, place] : group_.to_places) if (member < count) taken.push_back({place[0], place[1]});
@@ -734,7 +814,8 @@ void March::make_lanes(const Body& body, bool last_to_the_edge) {
         extent = std::max(extent, distance(wanted.back(), start));
     }
     const float room = std::max(1.02f, body.width + 0.35f) * std::min(1.0f, group_.spacing) * unit_;
-    const std::vector<Spot> places = find_room(wanted, taken, start, start_heading, room, extent);
+    const bool from_base = group_.from_base != 0, to_base = group_.to_base != 0;  // inside, the ground does not matter
+    const std::vector<Spot> places = from_base ? wanted : find_room(wanted, taken, start, start_heading, room, extent);
     std::vector<Spot> starts(static_cast<std::size_t>(count));
     std::vector<char> in_line(static_cast<std::size_t>(count), 0);
     for (std::size_t i = 0; i < free_units.size(); ++i) {
@@ -893,7 +974,7 @@ void March::make_lanes(const Body& body, bool last_to_the_edge) {
         const Spot to{end[0], end[1]};
         const float joins = joining[static_cast<std::size_t>(i)];
         const float first = std::max(joins, group_.to_places.contains(i) ? 0.5f * length : std::max(0.5f * length, length - distance(to, way_.back()) / unit_ - 8));
-        const float leaves = std::max(joins, connect(goal_ground, parked, to, slot.side, std::min(first, length), length, false));
+        const float leaves = to_base ? std::max(joins, length) : std::max(joins, connect(goal_ground, parked, to, slot.side, std::min(first, length), length, false));
 
         std::vector<Spot> line;
         std::vector<float> along;
@@ -908,14 +989,14 @@ void March::make_lanes(const Body& body, bool last_to_the_edge) {
                 along.push_back(arriving ? at - (rest - so_far) : at + so_far);
             }
         };
-        add(way_between(start_ground, waiting, from, beside(joins, slot.side)), joins, true);
+        add(from_base ? std::vector<Spot>{from, beside(joins, slot.side)} : way_between(start_ground, waiting, from, beside(joins, slot.side)), joins, true);
         const int steps = static_cast<int>((leaves - joins) * 8);
         for (int n = 1; n < steps; ++n) {
             const float at = std::lerp(joins, leaves, static_cast<float>(n) / static_cast<float>(steps));
             line.push_back(beside(at, slot.side));
             along.push_back(at);
         }
-        add(way_between(goal_ground, parked, beside(leaves, slot.side), to), leaves, false);
+        add(to_base ? std::vector<Spot>{beside(leaves, slot.side), to} : way_between(goal_ground, parked, beside(leaves, slot.side), to), leaves, false);
 
         // Even steps, round corners, and even steps again.
         Lane lane;
@@ -979,6 +1060,13 @@ double March::traffic_time(double frame) const {
 March::Place March::spread(int member, Place place, double time, float size) const {
     const float more = size * group_.length / unit_ - 1;
     if (more <= 0.001f || centers_.empty()) return place;
+    if (group_.from_base != 0 || group_.to_base != 0) {
+        // Their column has no middle: some of it is still in the base. Only where they stop they need more room.
+        if (group_.to_base != 0) return place;
+        const double part = traffic_->done(member, time) / std::max(lanes_[static_cast<std::size_t>(member)].length(), 1e-4f);
+        const float grow = more * static_cast<float>(smooth((part - 0.6) / 0.4));
+        return {place.x + (place.x - centers_.back().x) * grow, place.y + (place.y - centers_.back().y) * grow};
+    }
     const double part = std::clamp(time / traffic_->total(), 0.0, 1.0) * static_cast<double>(centers_.size() - 1);
     const std::size_t i = std::min(static_cast<std::size_t>(part), centers_.size() - 2);
     const auto t = static_cast<float>(part - static_cast<double>(i));

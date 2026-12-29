@@ -57,6 +57,9 @@ public:
     // Units that are drawn bigger than Body::size right now also stand farther apart.
     Stand at(int member, double frame, float size) const;
 
+    // With a military unit at one of the ends: 0 while it is inside, 1 outside, and in between at the gate.
+    float shown(int member, double frame, float size) const;
+
     // The way of the middle of the group. `part` goes from 0 (the start) to 1 (the goal).
     Value way(double part) const;
     double arrival(int member) const;     // the frame when this unit is there
@@ -86,6 +89,8 @@ private:
     Stand crossing(int member, double frame, float size) const;
     Stand on_deck(int member, double frame, float size) const;
     void give_places(const Body& body);
+    void leave_one_by_one();  // out of a base, in waves
+    double along(int member, double frame, float size) const;  // on the way, in map units. Below 0: not out yet
     void make_lanes(const Body& body, bool last_to_the_edge);
     std::vector<Spot> find_room(const std::vector<Spot>& wanted, const std::vector<Spot>& taken, Spot middle, float heading, float room, float extent) const;
     bool fits(Spot place, float heading) const;  // the whole unit is on good ground

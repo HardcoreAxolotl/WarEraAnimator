@@ -53,6 +53,8 @@ bool is_known(const Editor& editor, const std::string& name) {
     return name.empty() || editor.assets.pictures->contains(name) || editor.pictures.errors.contains(name);
 }
 
+bool has_card(const Object& object) { return object.shape == Shape::player || object.shape == Shape::base; }
+
 void load_file(Editor& editor, const std::string& name) {
     std::filesystem::path file = name;
     std::error_code ignored;
@@ -80,7 +82,10 @@ void update_pictures(Editor& editor) {
     }
     for (const Object& object : editor.scene.objects) {
         if (object.shape == Shape::image && !is_known(editor, object.image)) load_file(editor, object.image);
-        if (object.shape == Shape::player && !is_known(editor, object.player.picture) && !pictures.download.running()) {
+        if (!has_card(object) || is_known(editor, object.player.picture)) continue;
+        if (!object.player.picture.starts_with("http")) {  // chosen by hand, for a made-up unit
+            load_file(editor, object.player.picture);
+        } else if (!pictures.download.running()) {
             pictures.downloading = object.player.picture;
             pictures.download.start([address = object.player.picture, folder = editor.data_folder / "pictures"] { return warera::download_picture(address, folder); });
         }
@@ -89,7 +94,7 @@ void update_pictures(Editor& editor) {
 
 bool pictures_ready(const Editor& editor) {
     return std::ranges::all_of(editor.scene.objects, [&](const Object& object) {
-        return (object.shape != Shape::image || is_known(editor, object.image)) && (object.shape != Shape::player || is_known(editor, object.player.picture));
+        return (object.shape != Shape::image || is_known(editor, object.image)) && (!has_card(object) || is_known(editor, object.player.picture));
     });
 }
 
@@ -107,6 +112,11 @@ Object& add_object(Editor& editor, Shape shape, const std::string& name) {
 }
 
 void set_image(Editor& editor, Object& object, const std::filesystem::path& file) {
+    if (object.shape == Shape::base) {
+        object.player.picture = std::filesystem::absolute(file).string();
+        editor.pictures.errors.erase(object.player.picture);
+        return;  // it is loaded with the next picture
+    }
     object.image = std::filesystem::absolute(file).string();
     editor.pictures.errors.erase(object.image);
     if (!is_known(editor, object.image)) load_file(editor, object.image);

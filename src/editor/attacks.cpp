@@ -108,6 +108,7 @@ public:
         }
         if (settings.jets) for (std::size_t i = 0; i < std::min(fronts.size(), most_jets); ++i) fly(*fronts[i]);
         if (settings.cards) for (std::size_t i = 0; i < std::min(fronts.size(), most_cards); ++i) show_card(*fronts[i]);
+        update_bases(editor);
         remove_impossible();
     }
 
@@ -187,6 +188,11 @@ private:
         return made.id;
     }
 
+    // If a military unit of the attacker stands in the land where a front begins, everything comes out of it.
+    void leave_base(Group& made, const PlannedCapture& one) const {
+        if (const Object* base = base_in(editor, region(one.from).id, one.owner)) made.from_base = base->id;
+    }
+
     void attack(const PlannedCapture& one, int defenders) {
         const bool holds = settings.ending == AttackEnding::pushed_back;
         // They drive on, as long as land falls behind it.
@@ -199,6 +205,7 @@ private:
         }
         Group& made = group("Tank", name_of(editor, one.owner) + " to " + region(way.back()->region).name, one.owner, tanks_in_a_front, one.region);
         made.from = map_value(region(one.from).label);
+        leave_base(made, one);
         // Over the sea, most of the way is water: they stop just before the middle of the land.
         const SkRect& box = region(one.region).bounds;
         const float far = (region(one.region).label - region(one.from).label).length();
@@ -224,6 +231,7 @@ private:
     void fly(const PlannedCapture& one) {
         Group& made = group("Jet", "Jets of " + name_of(editor, one.owner), one.owner, 3, one.region);
         made.from = map_value(region(one.from).label);
+        leave_base(made, one);
         made.to = map_value(on_the_way(one, 1));
         made.depart = start + one.frame / 4;
         made.arrive = std::max(made.depart + 1, frame_of(one));

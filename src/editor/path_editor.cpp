@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <string>
+#include <utility>
 
 #include "editor/editor.hpp"
 #include "editor/ui.hpp"
@@ -111,6 +112,12 @@ void show_path(Editor& editor, Object& object) {
         ImGui::Checkbox("Round corners", &path.rounded);
         ImGui::Checkbox("Back to the start", &path.closed);
         const auto domain = has_ground(editor) ? animation::domain_of_path(editor.scene, object, body_of) : std::nullopt;
+        if (editor.scene.on_board(object)) {
+            show_base_choice(editor, "Out of", path.from_base, "(its first point)");
+            show_base_choice(editor, "Into", path.to_base, "(its last point)");
+            if (path.to_base == path.from_base) path.to_base = 0;
+            if (path.from_base != 0 || path.to_base != 0) ui::hint("Whatever travels on it comes out of the base, or drives into it. The path moves with the base.");
+        }
         if (domain && ImGui::Button("Fix the path")) fix_path(editor, object.id);
         if (domain) ImGui::SetItemTooltip(*domain == animation::Domain::land ? "Puts new points around the water. Those parts are red in the preview" : "Puts new points around the land. Those parts are red in the preview");
     }
@@ -235,6 +242,11 @@ bool insert_point(Path& path, const SkMatrix& matrix, SkPoint point, float reach
 
 void add_path_point(Editor& editor, Object& object, SkPoint point) {
     Path& path = object.path;
+    if (editor.scene.on_board(object)) {
+        if (path.points.empty()) attach_end(editor, path.from_base, 0, point);
+        else attach_end(editor, path.to_base, path.from_base, point);
+        if (path.to_base != 0) editor.placing = Placing::none;  // that is its end
+    }
     if (path.points.empty()) {  // the path turns and grows around its first point
         if (const auto inverse = parent_matrix(editor.scene, object, editor.frame).invert()) {
             const SkPoint place = inverse->mapPoint(point);
@@ -264,7 +276,11 @@ bool drag_path(Editor& editor, ImVec2 corner, float scale) {
     }
     if (editor.handle.kind != HandleKind::path_point) return false;
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        editor.handle = {};
+        const int number = std::exchange(editor.handle, {}).number, last = static_cast<int>(path.points.size()) - 1;
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        const SkPoint point{(mouse.x - corner.x) / scale, (mouse.y - corner.y) / scale};
+        if (editor.scene.on_board(*object) && number == 0) attach_end(editor, path.from_base, path.to_base, point);
+        else if (editor.scene.on_board(*object) && number == last) attach_end(editor, path.to_base, path.from_base, point);
         return true;
     }
     if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && editor.handle.number < static_cast<int>(path.points.size())) {

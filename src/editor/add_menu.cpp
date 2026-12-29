@@ -67,6 +67,11 @@ void add_battle(Editor& editor) {
     place_new(editor);
 }
 
+static void add_made_up_base(Editor& editor) {
+    add_base(editor);
+    place_new(editor);
+}
+
 void show_add_menu(Editor& editor) {
     if (editor.assets.world && editor.scene.map.shown) {
         if (ImGui::RadioButton("On the board", editor.adds_to_board)) editor.adds_to_board = true;
@@ -86,13 +91,19 @@ void show_add_menu(Editor& editor) {
         for (const units::UnitInfo& unit : units::all) if (ImGui::MenuItem(std::string(unit.name).c_str())) add_unit(editor, unit);
         ImGui::EndMenu();
     }
+    if (editor.assets.world && editor.scene.map.shown) {
+        if (ImGui::MenuItem("Military unit")) add_made_up_base(editor);
+        ImGui::SetItemTooltip("A base on the map that units come out of. You make up who it is");
+        if (ImGui::MenuItem("Military unit of the game...")) open_units_window(editor);
+        ImGui::SetItemTooltip("Find a real one, by country, name, member, size or damage");
+    }
     ImGui::Separator();
     if (ImGui::MenuItem("Battle card")) add_battle(editor);
     ImGui::SetItemTooltip("Two countries that fight: their rounds, points and damage.\nSelect a region on the map first to make it about that one");
     if (ImGui::MenuItem("Text")) add_text(editor);
     if (ImGui::MenuItem("Image...")) ask_image(editor, 0);
     if (ImGui::MenuItem("Sound...")) ask_sound(editor);
-    if (ImGui::MenuItem("Player or military unit...")) {
+    if (ImGui::MenuItem("Player, or a unit's picture...")) {
         editor.message = "Search a player or a unit, and then put them in the film";
         show_tab("Players");
     }

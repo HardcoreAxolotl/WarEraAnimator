@@ -15,6 +15,7 @@
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkTrimPathEffect.h"
 #include "announcements.hpp"
+#include "base_art.hpp"
 #include "group_render.hpp"
 #include "battle_card.hpp"
 #include "map.hpp"
@@ -86,6 +87,7 @@ SkRect local_bounds(const Object& object, const sk_sp<SkTypeface>& typeface) {
         return SkRect::MakeXYWH(-object.width / 2.0f, -height / 2.0f, object.width, height);
     }
     if (object.shape == Shape::player) return player_card::bounds(object.player, object.width);
+    if (object.shape == Shape::base) return base_art::bounds(object.player, object.width);
     if (object.shape == Shape::battle) return battle_card::bounds(object.battle, object.width);
     if (object.shape == Shape::path) return path_shape(object).getBounds().makeOutset(6, 6);
     return SkRect::MakeXYWH(-object.width / 2.0f, -object.height / 2.0f, object.width, object.height);
@@ -191,7 +193,7 @@ void draw_path(SkCanvas& canvas, const Object& object, const Pose& pose, double 
     if (done > 0) canvas.drawPath(path_shape(object, 0, done), line);
 }
 
-void draw_player(SkCanvas& canvas, const Assets& assets, const Scene& scene, const Object& object, const Pose& pose) {
+player_card::Look look_of(const Assets& assets, const Scene& scene, const Object& object, const Pose& pose) {
     player_card::Look look{.picture = picture_of(assets, object.player.picture), .font = assets.typeface, .ring = to_color(pose[Property::color]), .flags = nullptr};
     if (assets.art) look.font = assets.art->font;
     const warera::Country* country = assets.world ? assets.world->country(object.player.country) : nullptr;
@@ -204,7 +206,16 @@ void draw_player(SkCanvas& canvas, const Assets& assets, const Scene& scene, con
             }
         }
     }
-    player_card::draw(canvas, object.player, object.width, look);
+    return look;
+}
+
+void draw_player(SkCanvas& canvas, const Assets& assets, const Scene& scene, const Object& object, const Pose& pose) {
+    player_card::draw(canvas, object.player, object.width, look_of(assets, scene, object, pose));
+}
+
+void draw_base(SkCanvas& canvas, const Assets& assets, const Scene& scene, const Object& object, const Pose& pose, double frame) {
+    const base_art::Moment now{static_cast<float>((frame - object.start) / scene.frames_per_second), base_is_busy(assets, scene, object, frame)};
+    base_art::draw(canvas, object.player, object.army, object.width, look_of(assets, scene, object, pose), now);
 }
 
 void draw_battle(SkCanvas& canvas, const Assets& assets, const Scene& scene, const Object& object, double frame) {
@@ -330,7 +341,7 @@ static void draw_object_trail(SkCanvas& canvas, const Scene& scene, const Object
         const SkVector ahead = now.mapVector(1, 0);
         const float step = (now.mapPoint({0, 0}) - before.mapPoint({0, 0})).length();
         return trails::Moment{now.mapPoint({0, 0}), std::atan2(ahead.y(), ahead.x()) * 57.29578f, std::min(1.0f, step * 25.0f / std::max(size, 0.001f)),
-                              pose_at(object, then, rate)[Property::opacity][0] > 0.3f};
+                              pose_at(object, then, rate)[Property::opacity][0] > 0.3f && scene.out_of_base(object, then) > 0};
     };
     canvas.save();
     canvas.concat(parent_matrix(scene, *root, frame));
@@ -344,6 +355,8 @@ static void draw_object(SkCanvas& canvas, const Assets& assets, const Scene& sce
     for (const Object* parent = scene.find(object.parent); parent; parent = scene.find(parent->parent)) {
         opacity *= pose_at(*parent, frame, scene.frames_per_second)[Property::opacity][0];
     }
+    const float out = scene.out_of_base(object, frame);
+    opacity *= gate_opacity(out);
     if (opacity <= 0.0f || pose[Property::reveal][0] <= 0.0f) return;
 
     canvas.save();
@@ -351,11 +364,13 @@ static void draw_object(SkCanvas& canvas, const Assets& assets, const Scene& sce
     if (opacity < 1.0f) canvas.saveLayerAlphaf(nullptr, opacity);
     const SkMatrix world = world_matrix(scene, object, frame);
     canvas.concat(world);
+    canvas.scale(gate_size(out), gate_size(out));
     switch (object.shape) {
         case Shape::text: draw_text(canvas, object, pose, assets.typeface); break;
         case Shape::unit: draw_unit(canvas, object, pose, world, on_the_ground(scene, object, frame), (frame - object.start) / scene.frames_per_second); break;
         case Shape::image: draw_image(canvas, assets, object, pose); break;
         case Shape::player: draw_player(canvas, assets, scene, object, pose); break;
+        case Shape::base: draw_base(canvas, assets, scene, object, pose, frame); break;
         case Shape::battle: draw_battle(canvas, assets, scene, object, frame); break;
         case Shape::camera: break;  // only the editor shows it
         case Shape::path: draw_path(canvas, object, pose, frame, scene.on_board(object) ? animation::steady_size(scene.camera_at(frame).zoom, object.made_at_zoom) : 1.0f); break;
@@ -372,10 +387,15 @@ void draw_scene(SkCanvas& canvas, const Assets& assets, const Scene& scene, doub
     } else {
         canvas.clear(to_color(scene.background));
     }
+    // What drives out of a base comes from below it.
+    const auto at_a_base = [&](const Object& object) {
+        const Object* path = scene.path_of(object.follows);
+        return path && (path->path.from_base != 0 || path->path.to_base != 0);
+    };
     // The board from back to front: paths, groups, trails, everything else. Then the UI layer on top of it.
     const auto draw_layer = [&](bool board, bool paths) {
         for (const Object& object : scene.objects) {
-            if (object.exists_at(frame) && scene.on_board(object) == board && (!board || (object.shape == Shape::path) == paths)) draw_object(canvas, assets, scene, object, frame);
+            if (object.exists_at(frame) && scene.on_board(object) == board && (!board || ((object.shape == Shape::path) == paths && !at_a_base(object)))) draw_object(canvas, assets, scene, object, frame);
         }
     };
     draw_layer(true, true);
@@ -383,6 +403,7 @@ void draw_scene(SkCanvas& canvas, const Assets& assets, const Scene& scene, doub
     for (const Object& object : scene.objects) {
         if (object.trail && object.shape == Shape::unit && object.exists_at(frame)) draw_object_trail(canvas, scene, object, frame);
     }
+    for (const Object& object : scene.objects) if (object.exists_at(frame) && at_a_base(object) && scene.on_board(object)) draw_object(canvas, assets, scene, object, frame);
     draw_layer(true, false);
     draw_announcements(canvas, assets, scene, frame);
     draw_calendar(canvas, assets, scene, frame);
@@ -396,7 +417,7 @@ int object_at(const sk_sp<SkTypeface>& typeface, const Scene& scene, double fram
         for (const Object& object : scene.objects | std::views::reverse) {
             const bool is_path = object.shape == Shape::path;
             if (object.shape == Shape::camera || object.locked) continue;
-            if (!object.exists_at(frame) || scene.on_board(object) != layer.board || (!layer.all && is_path != layer.paths)) continue;
+            if (!object.exists_at(frame) || scene.out_of_base(object, frame) <= 0 || scene.on_board(object) != layer.board || (!layer.all && is_path != layer.paths)) continue;
             const SkMatrix matrix = world_matrix(scene, object, frame);
             const std::optional<SkMatrix> inverse = matrix.invert();
             if (!inverse) continue;  // shrunk to nothing

@@ -168,6 +168,8 @@ void Scene::remove(int id) {
     for (Group& group : groups) {
         if (group.target == id) group.target = 0;
         if (group.follows == id) group.follows = 0;
+        if (group.from_base == id) group.from_base = 0;
+        if (group.to_base == id) group.to_base = 0;
     }
     std::erase_if(objects, [id](const Object& object) { return object.id == id; });
     cuts.remove_if([id](const CameraCut& cut) { return cut.camera == id; });
@@ -175,6 +177,8 @@ void Scene::remove(int id) {
     for (Object& object : objects) {
         if (object.parent == id) object.parent = 0;
         if (object.follows == id) object.follows = 0;
+        if (object.path.from_base == id) object.path.from_base = 0;
+        if (object.path.to_base == id) object.path.to_base = 0;
     }
 }
 
@@ -367,6 +371,18 @@ std::optional<Scene::PathPlace> Scene::path_place(const Object& object, double f
     const Transform transform = transform_of(pose);
     const Value place = transform({point[0] - std::sin(angle) * object.follow_side, point[1] + std::cos(angle) * object.follow_side});
     return PathPlace{place[0], place[1], heading + pose[Property::rotation][0] + (path->path.goes_back(then) ? 180.0f : 0.0f)};
+}
+
+float Scene::out_of_base(const Object& object, double frame) const {
+    const Object* path = path_of(object.follows);
+    if (!path || (path->path.from_base == 0 && path->path.to_base == 0)) return 1;
+    const double then = frame - object.follow_delay;
+    const double length = curve_of(path->path)->length(), done = path->path.progress(then) * length;
+    const double gate = std::max(1e-3, std::min(0.9 * object.width, 0.45 * length));
+    double out = 1;
+    if (path->path.from_base != 0) out = std::min(out, then <= path->path.depart ? 0.0 : done / gate);
+    if (path->path.to_base != 0) out = std::min(out, (length - done) / gate);
+    return static_cast<float>(std::clamp(out, 0.0, 1.0));
 }
 
 void Scene::detach(Object& object, double frame) const {

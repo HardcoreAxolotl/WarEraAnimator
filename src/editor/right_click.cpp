@@ -173,6 +173,11 @@ void show_thing_menu(Editor& editor, bool title) {
         else ImGui::TextDisabled("%s", object ? object->name.c_str() : group ? group->name.c_str() : "");
         ImGui::Separator();
     }
+    if (ids.size() == 1 && object && object->shape == animation::Shape::base) {
+        const int before = editor.selected_object;
+        show_send_menu(editor, before);
+        if (editor.selected_object != before) return;  // something was sent, and is selected now
+    }
     command_item(editor, "focus");
     const bool hidden = object ? object->hidden : group && group->hidden, locked = object ? object->locked : group && group->locked;
     command_item(editor, "hide", hidden ? "Show" : "Hide");

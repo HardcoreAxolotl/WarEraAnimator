@@ -28,6 +28,7 @@ const std::vector<Kind>& all_kinds() {
         std::vector<Kind> made;
         for (const units::UnitInfo& unit : units::all) made.push_back({std::string(unit.name), unit.map_size * step, unit.size});
         made.push_back({"Battle card", 400 * step, 460});
+        made.push_back({"Military unit", 190 * step, 200});
         made.push_back({"Player", 90 * step, plain.width * 0.45f});
         made.push_back({"Text", 100 * step, plain.height});
         made.push_back({"Image", 200 * step, plain.width});
@@ -43,6 +44,7 @@ std::string kind_of(const Object& object) {
         case Shape::unit: return object.unit;
         case Shape::battle: return "Battle card";
         case Shape::player: return "Player";
+        case Shape::base: return "Military unit";
         case Shape::text: return "Text";
         case Shape::image: return "Image";
         case Shape::path: return "Path line";

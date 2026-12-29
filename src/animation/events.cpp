@@ -96,7 +96,11 @@ std::vector<Event> events_of(const Scene& scene, unsigned kinds, const CanFire& 
         if (group.start > 0) add({EventKind::appears, static_cast<double>(group.start), group.id, 0, {}, countries});
         if (group.end >= 0) add({EventKind::disappears, static_cast<double>(group.end), group.id, 0, {}, countries});
         if (group.after == AfterArrival::explode && exists(arrives) && wanted(EventKind::explosion)) {
-            for (int i = 0; i < group.count; ++i) add({EventKind::explosion, arrives, group.id, i, {}, countries});
+            {
+            // Out of a base they come in waves, and hit in waves.
+            const int waves = (path ? path->path.from_base : group.from_base) == 0 ? 1 : std::clamp(group.waves, 1, std::max(1, group.count)), each = (group.count + waves - 1) / waves;
+            for (int i = 0; i < group.count; ++i) add({EventKind::explosion, std::max(leaves, arrives - static_cast<double>((group.count - 1) / each - i / each) * group.wave_gap), group.id, i, {}, countries});
+        }
         }
         if (group.losses > 0 && wanted(EventKind::loss)) {
             const std::vector<double> losses = loss_frames(scene, group);

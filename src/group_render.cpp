@@ -41,6 +41,11 @@ struct Troop {
     std::vector<double> dies;  // the frame for every unit. Very big: it survives
 };
 
+// 0 while it is inside a military unit, 1 outside.
+float out_of_base(const Troop& troop, int member, double frame) {
+    return troop.march->shown(member, std::min(frame, troop.dies[static_cast<std::size_t>(member)]), troop.size);
+}
+
 Stand stand_at(const Troop& troop, int member, double frame) {
     return troop.march->at(member, std::min(frame, troop.dies[static_cast<std::size_t>(member)]), troop.size);
 }
@@ -177,7 +182,7 @@ void for_recent_shots(const Troop& troop, double frame, double rate, Do&& act) {
     for (int member = 0; member < static_cast<int>(troop.dies.size()); ++member) {
         const int newest = shots_until(troop, member, frame, rate);
         for (int number = std::max(0, newest - 2); number <= newest; ++number) {
-            if (const auto shot = shot_of(troop, member, number, rate); shot && shot->fired <= frame) act(member, number, *shot);
+            if (const auto shot = shot_of(troop, member, number, rate); shot && shot->fired <= frame && out_of_base(troop, member, shot->fired) > 0 && out_of_base(*troop.target, shot->target, shot->lands) > 0) act(member, number, *shot);
         }
     }
 }
@@ -259,6 +264,8 @@ void draw_flag(SkCanvas& canvas, const MapArt& art, const std::string& code, SkP
 
 void draw_member(SkCanvas& canvas, const Troop& troop, int member, double frame, double rate) {
     const double dies = troop.dies[static_cast<std::size_t>(member)];
+    const float out = out_of_base(troop, member, frame);
+    if (out <= 0) return;
     const Stand stand = stand_at(troop, member, frame);
     const double since = (frame - dies) / rate;  // seconds since it was destroyed
     const Domain domain = troop.info->place == units::Place::sea ? Domain::sea : troop.info->place == units::Place::air ? Domain::air : Domain::land;
@@ -309,12 +316,12 @@ void draw_member(SkCanvas& canvas, const Troop& troop, int member, double frame,
     canvas.translate(stand.x, stand.y);
     canvas.save();
     canvas.rotate(stand.heading);
-    const float scale = troop.length / 100.0f * (1.0f - 0.15f * gone);
+    const float scale = troop.length / 100.0f * (1.0f - 0.15f * gone) * gate_size(out), alpha = (1.0f - gone) * gate_opacity(out);
     canvas.scale(scale, scale);
-    if (gone > 0) canvas.saveLayerAlphaf(nullptr, 1.0f - gone);
+    if (alpha < 1) canvas.saveLayerAlphaf(nullptr, alpha);
     // A wreck has no engines running: the drawing stops at the moment it was hit.
     troop.info->draw(canvas, unit);
-    if (gone > 0) canvas.restore();
+    if (alpha < 1) canvas.restore();
     canvas.restore();
 
     if (since >= 0) {
@@ -404,6 +411,7 @@ void draw_groups(SkCanvas& canvas, const Assets& assets, const Scene& scene, dou
         draw_ships(canvas, troop, frame, rate);
     }
     const auto is_seen = [&](const Troop& troop, int member) {
+        if (out_of_base(troop, member, frame) <= 0) return false;
         const Stand stand = stand_at(troop, member, frame);
         const SkRect box = matrix.mapRect(SkRect::MakeXYWH(stand.x - troop.length, stand.y - troop.length, 2 * troop.length, 2 * troop.length));
         return SkRect::Intersects(box, picture);
@@ -414,7 +422,7 @@ void draw_groups(SkCanvas& canvas, const Assets& assets, const Scene& scene, dou
             const double dies = troop.dies[static_cast<std::size_t>(member)];
             const auto at = [&](double ago) {
                 const double then = frame - ago * rate;
-                if (then > dies || !troop.group->exists_at(then) || troop.march->is_carried(member, then)) return trails::Moment{};
+                if (then > dies || !troop.group->exists_at(then) || troop.march->is_carried(member, then) || troop.march->shown(member, then, troop.size) <= 0) return trails::Moment{};
                 const Stand stand = troop.march->at(member, then, troop.size);
                 return trails::Moment{{stand.x, stand.y}, stand.heading, stand.speed, true};
             };
@@ -446,11 +454,36 @@ void draw_groups(SkCanvas& canvas, const Assets& assets, const Scene& scene, dou
             for (int member = 0; member < static_cast<int>(troop.dies.size()); ++member) {
                 if (frame >= troop.dies[static_cast<std::size_t>(member)] || !is_seen(troop, member)) continue;
                 const Stand stand = stand_at(troop, member, frame);
+                if (out_of_base(troop, member, frame) < 1) continue;  // it would be bigger than the unit
                 draw_flag(canvas, *assets.art, country->code, {stand.x, stand.y - 0.42f * troop.length}, std::max(0.24f * troop.length, 9 * pixel));
             }
         }
     }
     canvas.restore();
+}
+
+float base_is_busy(const Assets& assets, const Scene& scene, const animation::Object& base, double frame) {
+    float busy = 0;
+    // `out` is about the middle of the base, and the wall is farther away: the lights stay on a bit longer.
+    const auto look = [&](const auto& out_at) {
+        for (const int ago : {0, 6, -6, 12, -12, 18, -18}) {
+            const float out = out_at(frame - ago * scene.frames_per_second / 30);
+            if (out > 0 && out < 1) busy = std::max(busy, 1 - static_cast<float>(std::abs(ago)) / 24);
+        }
+    };
+    for (const Group& group : scene.groups) {
+        const animation::Object* path = scene.path_of(group.follows);
+        const int from = path ? path->path.from_base : group.from_base, to = path ? path->path.to_base : group.to_base;
+        if (!group.exists_at(frame) || (from != base.id && to != base.id)) continue;
+        const auto march = march_of(assets, scene, group);
+        const float size = group_size(scene, group, frame);
+        for (int member = 0; member < group.count; ++member) look([&](double then) { return march->shown(member, then, size); });
+    }
+    for (const animation::Object& object : scene.objects) {
+        const animation::Object* path = scene.path_of(object.follows);
+        if (path && object.exists_at(frame) && (path->path.from_base == base.id || path->path.to_base == base.id)) look([&](double then) { return scene.out_of_base(object, then); });
+    }
+    return busy;
 }
 
 int group_at(const Assets& assets, const Scene& scene, double frame, SkPoint point) {
@@ -462,6 +495,7 @@ int group_at(const Assets& assets, const Scene& scene, double frame, SkPoint poi
         const auto march = march_of(assets, scene, group);
         const float size = group_size(scene, group, frame);
         for (int member = 0; member < group.count; ++member) {
+            if (march->shown(member, frame, size) <= 0) continue;
             const Stand stand = march->at(member, frame, size);
             if (std::hypot(stand.x - place.x(), stand.y - place.y()) < 0.5f * group.length * size) return group.id;
         }
@@ -475,6 +509,7 @@ SkRect group_box(const Assets& assets, const Scene& scene, const Group& group, d
     const auto march = march_of(assets, scene, group);
     const float size = group_size(scene, group, frame), half = 0.5f * group.length * size;
     for (int member = 0; member < group.count; ++member) {
+        if (march->shown(member, frame, size) <= 0) continue;
         const Stand stand = march->at(member, frame, size);
         box.join(SkRect::MakeLTRB(stand.x - half, stand.y - half, stand.x + half, stand.y + half));
     }

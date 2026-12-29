@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 
 #include "editor/editor.hpp"
 #include "group_render.hpp"
@@ -55,6 +56,12 @@ void draw_place(ImDrawList& draw, ImVec2 point, int number, ImU32 color, bool by
 
 bool shows_goal_places(const Group& group) { return group.after == animation::AfterArrival::stand || group.after == animation::AfterArrival::explode; }
 
+// Then nobody has a place of their own at that end: they come out of it, or are gone.
+bool has_base(const Editor& editor, const Group& group, bool goal) {
+    const Object* path = editor.scene.path_of(group.follows);
+    return (goal ? path ? path->path.to_base : group.to_base : path ? path->path.from_base : group.from_base) != 0;
+}
+
 // The handle under the mouse. The places come first: they are small, and the pins can be grabbed higher up.
 Handle find_handle(const Editor& editor, const Group& group, const Screen& screen, ImVec2 mouse) {
     const auto march = march_of(editor.assets, editor.scene, group);
@@ -73,8 +80,8 @@ Handle find_handle(const Editor& editor, const Group& group, const Screen& scree
         look(kind, number, ImVec2(point.x + std::clamp(mouse.x - point.x, -15.0f, 15.0f), point.y - pin_height));
     };
     for (int i = 0; i < group.count; ++i) {
-        if (shows_goal_places(group)) look(HandleKind::goal_place, i, screen.at(march->end_place(i, size)));
-        look(HandleKind::start_place, i, screen.at(march->start_place(i, size)));
+        if (shows_goal_places(group) && !has_base(editor, group, true)) look(HandleKind::goal_place, i, screen.at(march->end_place(i, size)));
+        if (!has_base(editor, group, false)) look(HandleKind::start_place, i, screen.at(march->start_place(i, size)));
     }
     if (editor.scene.path_of(group.follows)) return best;  // the path decides the rest
     look_at_pin(HandleKind::from, 0, group.from);
@@ -144,10 +151,12 @@ bool place_click(Editor& editor, SkPoint point) {
     const auto move_to = [&](HandleKind kind, const Value& now) { move_handle(*group, {kind, 0}, {place.x() - now[0], place.y() - now[1]}); };
     switch (editor.placing) {
         case Placing::from:
+            attach_end(editor, group->from_base, 0, point);
             move_to(HandleKind::from, group->from);
             editor.placing = Placing::to;
             break;
         case Placing::to:
+            attach_end(editor, group->to_base, group->from_base, point);
             move_to(HandleKind::to, group->to);
             editor.placing = Placing::none;
             break;
@@ -169,7 +178,11 @@ bool drag_handles(Editor& editor, ImVec2 corner, float scale) {
     }
     if (editor.handle.kind == HandleKind::none) return false;
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        editor.handle = {};
+        const HandleKind kind = std::exchange(editor.handle, {}).kind;
+        // The foot of the pin counts, and not the mouse, which holds it higher up.
+        const auto foot = [&](const Value& place) { return group_matrix(editor.scene, editor.frame).mapPoint({place[0], place[1]}); };
+        if (kind == HandleKind::from) attach_end(editor, group->from_base, group->to_base, foot(group->from));
+        if (kind == HandleKind::to) attach_end(editor, group->to_base, group->from_base, foot(group->to));
         return true;
     }
     if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
@@ -201,8 +214,8 @@ void draw_handles(Editor& editor, ImVec2 corner, float scale) {
             draw.PathStroke(IM_COL32(255, 80, 70, 230), 2.5f);
         }
         for (int i = 0; i < group->count; ++i) {
-            draw_place(draw, screen.at(march->start_place(i, size)), i + 1, start_color, group->from_places.contains(i));
-            if (shows_goal_places(*group)) draw_place(draw, screen.at(march->end_place(i, size)), i + 1, goal_color, group->to_places.contains(i));
+            if (!has_base(editor, *group, false)) draw_place(draw, screen.at(march->start_place(i, size)), i + 1, start_color, group->from_places.contains(i));
+            if (shows_goal_places(*group) && !has_base(editor, *group, true)) draw_place(draw, screen.at(march->end_place(i, size)), i + 1, goal_color, group->to_places.contains(i));
         }
         const bool own_way = !editor.scene.path_of(group->follows);
         for (std::size_t i = 0; own_way && i < group->via.size(); ++i) draw_pin(draw, screen.at(group->via[i]), ("Stop " + std::to_string(i + 1)).c_str(), stop_color);

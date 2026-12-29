@@ -240,6 +240,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     // The timeline comes first: it finds out which keys are selected.
     update_world(state.editor);
     update_pictures(state.editor);
+    update_bases(state.editor);
     update_links(state.editor);  // both before the change is remembered for undo
     update_rules(state.editor);
     update_editor(state.editor, ImGui::GetIO().DeltaTime);
@@ -260,6 +261,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     show_report(state.editor);
     show_time_window(state.editor);
     show_attack_window(state.editor);
+    show_units_window(state.editor);
     show_preview(state.editor, draw_picture(state));
 
     ImGui::Render();

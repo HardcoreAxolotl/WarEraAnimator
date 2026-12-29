@@ -129,9 +129,9 @@ struct Motion {
 
 // ---------------------------------------------------------------- objects and the scene
 
-enum class Shape { rectangle, ellipse, triangle, text, unit, image, player, path, camera, battle, count };
+enum class Shape { rectangle, ellipse, triangle, text, unit, image, player, path, camera, battle, base, count };
 inline constexpr std::array<const char*, static_cast<std::size_t>(Shape::count)> shape_names{
-    "Rectangle", "Ellipse", "Triangle", "Text", "Unit", "Image", "Player", "Path", "Camera", "Battle",
+    "Rectangle", "Ellipse", "Triangle", "Text", "Unit", "Image", "Player", "Path", "Camera", "Battle", "Base",
 };
 
 // A player or a military unit of the game, as they were when they were added. All of it is public.
@@ -146,6 +146,24 @@ struct PlayerCard {
     bool show_name = true, show_flag = true, show_level = true, show_damage = false;
 
     bool operator==(const PlayerCard&) const = default;
+};
+
+// Who is in a military unit, and what it has built. Its name, picture and country are in a PlayerCard.
+struct UnitMember {
+    std::string name;
+    int level = 1;
+    double damage = 0;  // of this week
+    bool commander = false;
+    bool operator==(const UnitMember&) const = default;
+};
+
+struct MilitaryUnit {
+    std::vector<UnitMember> people;
+    int headquarters = 1, dormitories = 1;  // levels. The base on the map grows with them
+    std::string type;  // like in the game: "State Army"
+    std::string announcement;
+    bool show_announcement = false;  // above the base
+    bool operator==(const MilitaryUnit&) const = default;
 };
 
 struct Object {
@@ -174,7 +192,8 @@ struct Object {
     Shape shape = Shape::rectangle;
     std::string unit;  // which one, by its name in units.hpp
     std::string image;  // a file
-    PlayerCard player;
+    PlayerCard player;  // also of a base
+    MilitaryUnit army;  // of a base
     BattleCard battle;
     Path path;
     Track view;  // of a camera: see Camera::value()
@@ -384,6 +403,10 @@ struct Group {
     Value from{}, to{};      // in map units, like the position of an object on the map
     std::vector<Value> via;  // places it passes on the way
     int follows = 0;  // the id of a path on the board, or 0. It then says the way, the times and the speed
+    // The ids of military units, or 0. They come out of the first one, one after another, and vanish in the other.
+    int from_base = 0, to_base = 0;
+    int waves = 1;                // out of a base, `count` units come in this many waves
+    std::int32_t wave_gap = 90;   // frames from one wave to the next
     bool find_way = true;    // ships go around land, and tanks around water
     float bridge = 0;        // they may cross water that is not wider than this, in map units
     bool by_ship = false;    // a land group takes ships where there is no way over land
@@ -518,6 +541,8 @@ struct Scene {
     // Where an object is in its layer, with everything it moves along with. On the board that is in map units.
     struct MapPlace { float x = 0, y = 0, heading = 0, scale = 1; };
     MapPlace map_place(const Object& object, double frame) const;
+    // 0: still inside the base where its path begins, or in the one where it ends. 1: outside. In between: at the gate.
+    float out_of_base(const Object& object, double frame) const;
     Value from_object(const Object& object, Value point, double frame) const;  // from its own coordinates to the layer
     std::optional<Value> to_object(const Object& object, Value point, double frame) const;  // nothing if it is squashed flat
     const Object* path_of(int id) const;  // nullptr if this is not a path

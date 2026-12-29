@@ -25,6 +25,8 @@ std::vector<int> paste_things(Scene& scene, const Clipboard& clipboard, const ch
     for (Object object : clipboard.objects) {
         object.parent = now(object.parent);
         object.follows = now(object.follows);
+        object.path.from_base = now(object.path.from_base);
+        object.path.to_base = now(object.path.to_base);
         object.id = new_ids.at(object.id);
         object.name += more;
         pasted.push_back(object.id);
@@ -32,6 +34,8 @@ std::vector<int> paste_things(Scene& scene, const Clipboard& clipboard, const ch
     }
     for (Group group : clipboard.groups) {
         group.follows = now(group.follows);
+        group.from_base = now(group.from_base);
+        group.to_base = now(group.to_base);
         group.target = now(group.target);
         group.id = new_ids.at(group.id);
         group.name += more;

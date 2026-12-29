@@ -191,18 +191,23 @@ their points and get their damage from the lines. Without one, everything is as 
 
 **Goal:** an MU is a thing on the board that armies come out of.
 
-- [ ] `MilitaryUnit{name, picture, country, members, commanders, managers, levels of the buildings, type, announcement}`. In the
+- [x] `MilitaryUnit{name, picture, country, members, commanders, managers, levels of the buildings, type, announcement}`. In the
   scene, so that a project works without the internet.
-- [ ] Load: a search with filters (country, name, a member, size, level, damage). `mu.getManyPaginated` takes `search` and `memberId`; the
+- [x] Load: a search with filters (country, name, a member, size, level, damage). `mu.getManyPaginated` takes `search` and `memberId`; the
   rest is filtered here. Members are read in batches of 20. Choosing a player offers their own MU with everyone in it.
-- [ ] Create: everything by hand, with a button for made-up members.
-- [ ] `Shape::base`: drawn in `base_art.hpp`, with the picture, name and flag. It grows with the levels of its buildings.
-- [ ] **A path that begins at a base** (`Path::from_base`): whatever moves on it comes out of the base. Before its turn a unit is
+- [x] Create: everything by hand, with a button for made-up members.
+- [x] `Shape::base`: drawn in `base_art.hpp`, with the picture, name and flag. It grows with the levels of its buildings.
+- [x] **A path that begins at a base** (`Path::from_base`): whatever moves on it comes out of the base. Before its turn a unit is
   not there at all. It drives out of the gate, small and faded for the first part. Moving the base moves the start of the path.
-- [ ] A path that ends at a base: units drive in and are gone.
-- [ ] Right click on a base > Send units: what, how many, and a click for where to. Waves: "5 tanks, every 3 seconds, 4 times".
-- [ ] Several paths from one base. Ships only from a base at the coast. Units get the country's color and flag.
-- [ ] Attacks (1.4) can start from a base.
+- [x] A path that ends at a base: units drive in and are gone.
+- [x] Right click on a base > Send units: what, how many, and a click for where to. Waves: "5 tanks, every 3 seconds, 4 times".
+- [x] Several paths from one base. Ships only from a base at the coast. Units get the country's color and flag.
+- [x] Attacks (1.4) can start from a base.
+
+**As it was built:** managers and the owner count as commanders ("Leads"). The server cannot filter by country, so the whole list (more
+than 2000 units) is read once and filtered here (`warera/units.hpp`). Whoever has not come out yet stands in a column that begins in the
+base and goes back from there; `March::shown()` says who can be seen. Waves are holes in that column. `connect_bases()` keeps the ends of
+paths and groups at their bases. One base can send at most 60 units at once.
 
 **Tests:** nobody is seen before their turn, nobody drives through another at the gate, waves, moving the base, the filters.
 **Done when:** a base, one path and one wave take less than ten seconds to make.

@@ -16,7 +16,7 @@ namespace {
 
 using json = nlohmann::ordered_json;  // keeps the version first and the file readable
 
-constexpr int current_version = 10;  // raise it when the format changes, and keep reading the old ones
+constexpr int current_version = 11;  // raise it when the format changes, and keep reading the old ones
 
 // Kinds are saved by name, so their order in the code can change.
 template <class Enum, class Names>
@@ -82,6 +82,8 @@ json write(const Path& path) {
              {"after", name_of(path.after, after_last_names)},
              {"line", name_of(path.line, path_line_names)},
              {"speed", json::array()}};
+    if (path.from_base != 0) out["from_base"] = path.from_base;
+    if (path.to_base != 0) out["to_base"] = path.to_base;
     for (const SpeedPoint& point : path.speed.points) out["speed"].push_back({{"time", point.time}, {"speed", point.speed}});
     return out;
 }
@@ -95,6 +97,8 @@ Path read_path(const json& in) {
     in.at("arrive").get_to(path.arrive);
     path.after = find_name<AfterLast>(in.at("after"), after_last_names);
     path.line = find_name<PathLine>(in.at("line"), path_line_names);
+    path.from_base = in.value("from_base", 0);  // new in version 11
+    path.to_base = in.value("to_base", 0);
     path.speed.points.clear();
     for (const json& point : in.at("speed")) path.speed.points.push_back({point.at("time").get<float>(), point.at("speed").get<float>()});
     path.speed.sort();
@@ -133,6 +137,23 @@ PlayerCard read_player(const json& in) {
     in.at("show_level").get_to(player.show_level);
     in.at("show_damage").get_to(player.show_damage);
     return player;
+}
+
+json write(const MilitaryUnit& army) {
+    json out{{"headquarters", army.headquarters}, {"dormitories", army.dormitories}, {"type", army.type}, {"announcement", army.announcement}, {"show_announcement", army.show_announcement}, {"people", json::array()}};
+    for (const UnitMember& one : army.people) out["people"].push_back({{"name", one.name}, {"level", one.level}, {"damage", one.damage}, {"commander", one.commander}});
+    return out;
+}
+
+MilitaryUnit read_army(const json& in) {
+    MilitaryUnit army;
+    in.at("headquarters").get_to(army.headquarters);
+    in.at("dormitories").get_to(army.dormitories);
+    in.at("type").get_to(army.type);
+    in.at("announcement").get_to(army.announcement);
+    in.at("show_announcement").get_to(army.show_announcement);
+    for (const json& one : in.at("people")) army.people.push_back({one.at("name").get<std::string>(), one.at("level").get<int>(), one.at("damage").get<double>(), one.at("commander").get<bool>()});
+    return army;
 }
 
 json write(const std::vector<FlowPoint>& flow) {
@@ -236,7 +257,8 @@ json write(const Object& object) {
     if (object.locked) out["locked"] = true;
     if (object.allow_anywhere) out["allow_anywhere"] = true;
     if (object.shape == Shape::image) out["image"] = object.image;
-    if (object.shape == Shape::player) out["player"] = write(object.player);
+    if (object.shape == Shape::player || object.shape == Shape::base) out["player"] = write(object.player);
+    if (object.shape == Shape::base) out["army"] = write(object.army);
     if (object.shape == Shape::battle) out["battle"] = write(object.battle);
     if (object.shape == Shape::camera) out["view"] = write(object.view);
     if (object.shape == Shape::path) out["path"] = write(object.path);
@@ -287,6 +309,7 @@ Object read_object(const json& in) {
     object.locked = in.value("locked", false);
     object.allow_anywhere = in.value("allow_anywhere", false);  // new in version 7
     if (in.contains("player")) object.player = read_player(in["player"]);
+    if (in.contains("army")) object.army = read_army(in["army"]);  // new in version 11
     if (in.contains("battle")) object.battle = read_battle(in["battle"]);
     if (in.contains("view")) object.view = read_track(in["view"]);
     if (in.contains("path")) object.path = read_path(in["path"]);
@@ -349,6 +372,10 @@ json write(const Group& group) {
     if (group.allow_anywhere) out["allow_anywhere"] = true;
     if (group.bridge > 0) out["bridge"] = group.bridge;
     if (group.by_ship) out["by_ship"] = true;
+    if (group.from_base != 0) out["from_base"] = group.from_base;
+    if (group.to_base != 0) out["to_base"] = group.to_base;
+    if (group.waves > 1) out["waves"] = group.waves;
+    out["wave_gap"] = group.wave_gap;
     for (const auto& [member, place] : group.from_places) out["from_places"].push_back({{"unit", member}, {"place", place}});
     for (const auto& [member, place] : group.to_places) out["to_places"].push_back({{"unit", member}, {"place", place}});
     return out;
@@ -393,6 +420,10 @@ Group read_group(const json& in) {
     group.allow_anywhere = in.value("allow_anywhere", !group.find_way);  // new in version 7
     group.bridge = in.value("bridge", 0.0f);
     group.by_ship = in.value("by_ship", false);
+    group.from_base = in.value("from_base", 0);  // new in version 11
+    group.to_base = in.value("to_base", 0);
+    group.waves = std::clamp(in.value("waves", 1), 1, 100);
+    group.wave_gap = std::max(0, in.value("wave_gap", 90));
     for (const json& one : in.at("from_places")) group.from_places[one.at("unit").get<int>()] = one.at("place").get<Value>();
     for (const json& one : in.at("to_places")) group.to_places[one.at("unit").get<int>()] = one.at("place").get<Value>();
     return group;

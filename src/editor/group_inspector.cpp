@@ -36,7 +36,8 @@ void show_units(Editor& editor, Group& group) {
         }
         ImGui::EndCombo();
     }
-    ImGui::SliderInt(ui::field("How many"), &group.count, 1, 40, "%d", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderInt(ui::field("How many"), &group.count, 1, 60, "%d", ImGuiSliderFlags_AlwaysClamp);
+    group.waves = std::min(group.waves, group.count);
     if (editor.assets.world) show_country_choice(editor, "Country", group.country, "Own color");
     if (group.country.empty()) ImGui::ColorEdit3(ui::field("Color"), group.color.data());
 
@@ -64,12 +65,17 @@ void show_way(Editor& editor, Group& group) {
         }
         ImGui::EndCombo();
     }
-    if (editor.scene.path_of(group.follows)) {
+    if (const Object* followed = editor.scene.path_of(group.follows)) {
+        if (followed->path.from_base != 0) show_waves(editor, group);
         ui::hint("The path decides the way, the times and the speed.");
         if (ImGui::Button("Go to the path")) editor.select(group.follows);
         choose("Then", group.after, after_arrival_names);
         return;
     }
+    show_base_choice(editor, "Out of", group.from_base, "(a place on the map)");
+    if (group.from_base != 0) show_waves(editor, group);
+    show_base_choice(editor, "Into", group.to_base, "(a place on the map) ");
+    if (group.to_base == group.from_base) group.to_base = 0;
     if (ImGui::DragInt(ui::field("Leaves at"), &group.depart, 0.25f, 0, 100000)) group.arrive = std::max(group.arrive, group.depart + 1);
     if (ImGui::DragInt(ui::field("Arrives at"), &group.arrive, 0.25f, 1, 100000)) group.arrive = std::max(group.arrive, group.depart + 1);
     if (ImGui::Button("Place on the map")) editor.placing = Placing::from;
