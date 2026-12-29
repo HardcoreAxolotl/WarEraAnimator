@@ -1,0 +1,248 @@
+// The Inspector for a battle card: whose battle it is, its rounds, and the real battles of the game.
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <utility>
+
+#include "animation/war_history.hpp"
+#include "editor/editor.hpp"
+#include "editor/ui.hpp"
+#include "map.hpp"
+
+using animation::BattleCard;
+using animation::BattleRound;
+using animation::Object;
+
+namespace {
+
+std::string country_name(const Editor& editor, const std::string& id) {
+    return id.empty() ? "?" : country_film_name(*editor.assets.world, editor.scene.map, id);
+}
+
+const warera::Region* region_of(const Editor& editor, const std::string& id) {
+    const int index = editor.assets.world->region_index(id);
+    return index < 0 ? nullptr : &editor.assets.world->regions[static_cast<std::size_t>(index)];
+}
+
+void use_battle(Editor& editor, Object& object, const warera::RealBattle& battle) {
+    BattleCard card = battle.card;  // its numbers. How it looks and when it plays stays
+    const BattleCard& old = object.battle;
+    card.start = old.start;
+    card.end = old.end;
+    card.small = old.small;
+    card.show_clock = old.show_clock;
+    card.show_fighters = old.show_fighters;
+    card.show_graph = old.show_graph;
+    if (const warera::Region* region = region_of(editor, battle.region)) {
+        card.title = region->name;
+        card.resource = region->resource;
+    }
+    object.battle = std::move(card);
+    BattlesWindow& window = editor.battles_window;
+    window.chosen = battle.id;
+    window.chosen_for = object.id;
+}
+
+void show_real_battles(Editor& editor, Object& object) {
+    BattlesWindow& window = editor.battles_window;
+    if (auto found = window.search.poll()) {
+        window.found = std::move(*found);
+        window.searched = true;
+    }
+    show_country_choice(editor, "Of", window.country, "All countries");
+    ImGui::BeginDisabled(window.search.running());
+    if (ui::wide_button("Find real battles")) {
+        window.found.clear();
+        window.searched = false;
+        window.search.start([country = window.country] { return warera::find_battles(country); });
+    }
+    ImGui::EndDisabled();
+    if (window.search.running()) ImGui::TextDisabled("Asking War Era's server...");
+    if (!window.search.error.empty()) ui::problem(window.search.error.c_str());
+    if (window.searched && window.found.empty()) ui::hint("There are no battles.");
+    if (!window.found.empty() && ImGui::BeginChild("found", {0, ImGui::GetFontSize() * 14}, ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY)) {
+        for (const warera::RealBattle& battle : window.found) {
+            const warera::Region* region = region_of(editor, battle.region);
+            ImGui::PushID(battle.id.c_str());
+            const ImVec2 before = ImGui::GetCursorPos();
+            const float line = ImGui::GetTextLineHeight();
+            if (ImGui::Selectable("##battle", window.chosen == battle.id && window.chosen_for == object.id, 0, {0, line * 2.1f})) use_battle(editor, object, battle);
+            const ImVec2 after = ImGui::GetCursorPos();
+            ImGui::SetCursorPos(before);
+            ImGui::Text("%s: %s", region ? region->name.c_str() : "?", (country_name(editor, battle.defender) + " - " + country_name(editor, battle.attacker)).c_str());
+            ImGui::SetCursorPos({before.x, before.y + line * 1.05f});
+            const std::string when = battle.active ? "now" : animation::date_text(animation::seconds_of(battle.began), false);
+            const auto rounds = static_cast<int>(battle.card.rounds.size());
+            ImGui::TextDisabled("%s, %d %s, %s damage", when.c_str(), rounds, rounds == 1 ? "round" : "rounds", animation::short_number(battle.damage).c_str());
+            ImGui::SetCursorPos(after);
+            ImGui::PopID();
+        }
+        ImGui::Dummy({0, 0});
+    }
+    if (!window.found.empty()) ImGui::EndChild();
+
+    // Who fought in it can only be asked about a real one.
+    if (auto fighters = window.fighters.poll()) {
+        if (Object* card = editor.scene.find(window.fighters_for); card && card->shape == animation::Shape::battle) {
+            card->battle.fighters = std::move(*fighters);
+            card->battle.show_fighters = !card->battle.fighters.empty();
+        }
+    }
+    if (window.chosen.empty() || window.chosen_for != object.id) return;
+    ImGui::BeginDisabled(window.fighters.running());
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Add the best");
+    for (const bool units : {false, true}) {
+        ImGui::SameLine();
+        if (!ImGui::Button(units ? "Military units" : "Players")) continue;
+        window.fighters_for = object.id;
+        window.fighters.start([id = window.chosen, units] { return warera::best_fighters(id, units); });
+    }
+    ImGui::EndDisabled();
+    if (window.fighters.running()) ImGui::TextDisabled("Asking who fought there...");
+    if (!window.fighters.error.empty()) ui::problem(window.fighters.error.c_str());
+}
+
+bool damage_pair(const char* name, double& defender, double& attacker) {
+    double pair[2]{defender / 1000, attacker / 1000};
+    constexpr double least = 0;
+    const auto speed = static_cast<float>(std::max({1.0, pair[0] * 0.005, pair[1] * 0.005}));
+    if (!ImGui::DragScalarN(ui::field(name), ImGuiDataType_Double, pair, 2, speed, &least, nullptr, "%.0fk")) return false;
+    defender = std::max(0.0, pair[0]) * 1000;
+    attacker = std::max(0.0, pair[1]) * 1000;
+    return true;
+}
+
+void show_rounds(BattleCard& card) {
+    ui::hint("The defender is on the left. Whoever has 300 points wins the round.");
+    for (std::size_t i = 0; i < card.rounds.size(); ++i) {
+        BattleRound& round = card.rounds[i];
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::SeparatorText(("Round " + std::to_string(i + 1)).c_str());
+        int points[2]{round.defender_points, round.attacker_points};
+        if (ImGui::DragInt2(ui::field("Points"), points, 1.0f, 0, 400)) {
+            round.defender_points = std::clamp(points[0], 0, 400);
+            round.attacker_points = std::clamp(points[1], 0, 400);
+        }
+        damage_pair("Damage", round.defender_damage, round.attacker_damage);
+        const bool removed = card.rounds.size() > 1 && ImGui::SmallButton("Remove");
+        ImGui::PopID();
+        if (removed) {
+            card.rounds.erase(card.rounds.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    ImGui::Spacing();
+    if (card.rounds.size() < 9 && ui::wide_button("+  Add round")) card.rounds.push_back({3e6, 4e6, 210, 300});
+}
+
+void show_fighters(BattleCard& card) {
+    int remove = -1;
+    for (std::size_t i = 0; i < card.fighters.size(); ++i) {
+        animation::Fighter& fighter = card.fighters[i];
+        ImGui::PushID(static_cast<int>(i));
+        input_text(fighter.attacks ? "Attacker" : "Defender", fighter.name);
+        double damage = fighter.damage / 1000;
+        constexpr double least = 0;
+        if (ImGui::DragScalar(ui::field("Damage"), ImGuiDataType_Double, &damage, static_cast<float>(std::max(1.0, damage * 0.005)), &least, nullptr, "%.0fk")) fighter.damage = std::max(0.0, damage) * 1000;
+        if (ImGui::SmallButton("Other side")) fighter.attacks = !fighter.attacks;
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Remove")) remove = static_cast<int>(i);
+        ImGui::Spacing();
+        ImGui::PopID();
+    }
+    if (remove >= 0) card.fighters.erase(card.fighters.begin() + remove);
+    for (const bool attacks : {false, true}) {
+        if (attacks) ImGui::SameLine();
+        if (ImGui::Button(attacks ? "+  Attacker" : "+  Defender")) {
+            card.fighters.push_back({"Name", 1e6, attacks});
+            card.show_fighters = true;
+        }
+    }
+    ui::hint("Five on each side are shown. Ask players before you publish their names.");
+}
+
+}  // namespace
+
+BattleCard make_battle(Editor& editor) {
+    BattleCard card;
+    card.title = "Region";
+    card.rounds = {{5.0e6, 3.1e6, 301, 84}, {2.2e6, 6.4e6, 134, 302}, {8.9e6, 9.7e6, 250, 300}};
+    card.start = editor.whole_frame();
+    card.end = card.start + static_cast<std::int32_t>(8 * editor.scene.frames_per_second);
+    if (!editor.assets.world) return card;
+    // About what is selected on the map, if anything is.
+    const warera::World& world = *editor.assets.world;
+    const std::string country = editor.map_choice.country.value_or("");
+    card.defender = country;
+    if (const warera::Region* region = region_of(editor, editor.map_choice.region)) {
+        card.title = region->name;
+        card.resource = region->resource;
+    }
+    for (const warera::Battle& battle : world.battles) {
+        const warera::Region& region = world.regions[static_cast<std::size_t>(battle.region)];
+        if (region.id != editor.map_choice.region && (!editor.map_choice.region.empty() || battle.defender != country)) continue;
+        card.title = region.name;
+        card.resource = region.resource;
+        card.defender = battle.defender;
+        card.attacker = battle.attacker;
+        return card;
+    }
+    if (editor.map_choice.region.empty()) {
+        const auto capital = std::ranges::find_if(world.regions, [&](const warera::Region& region) { return region.is_capital && region.owner == country && region.first_owner == country; });
+        if (capital != world.regions.end()) {
+            card.title = capital->name;
+            card.resource = capital->resource;
+        }
+    }
+    if (const warera::Country* one = world.country(country); one && !one->wars.empty()) card.attacker = one->wars.front();
+    return card;
+}
+
+void show_battle(Editor& editor, Object& object) {
+    BattleCard& card = object.battle;
+    if (ui::section("Battle")) {
+        input_text("Title", card.title);
+        if (editor.assets.world) {
+            show_country_choice(editor, "Defender", card.defender, "Choose...");
+            show_country_choice(editor, "Attacker", card.attacker, "Choose...");
+            if (ImGui::Button("Swap them")) {
+                std::swap(card.defender, card.attacker);
+                std::swap(card.defender_bounty, card.attacker_bounty);
+                for (BattleRound& round : card.rounds) {
+                    std::swap(round.defender_damage, round.attacker_damage);
+                    std::swap(round.defender_points, round.attacker_points);
+                }
+                for (animation::Fighter& fighter : card.fighters) fighter.attacks = !fighter.attacks;
+            }
+        } else {
+            ui::hint("Pull the world first: the countries and their flags come from there.");
+        }
+        if (ImGui::DragInt(ui::field("Fights from"), &card.start, 0.25f, 0, 100000)) card.end = std::max(card.end, card.start + 1);
+        if (ImGui::DragInt(ui::field("Until"), &card.end, 0.25f, 1, 100000)) card.end = std::max(card.end, card.start + 1);
+        ImGui::SetItemTooltip("All rounds are fought between these two frames. Drag the red bar in the timeline to move them");
+    }
+    if (editor.assets.world && ui::section("Real battles")) show_real_battles(editor, object);
+    if (ui::section("What it shows")) {
+        ImGui::DragFloat(ui::field("Size"), &object.width, std::max(0.01f, object.width * 0.01f), 0.01f, 100000.0f, "%.4g", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Checkbox("Small", &card.small);
+        ImGui::SetItemTooltip("Like the ones on the game's map: without a name and a clock");
+        ImGui::BeginDisabled(card.small);
+        ImGui::Checkbox("Clock", &card.show_clock);
+        ImGui::EndDisabled();
+        ImGui::Checkbox("Graph of the damage", &card.show_graph);
+        ImGui::Checkbox("Best fighters", &card.show_fighters);
+        float bounties[2]{card.defender_bounty, card.attacker_bounty};
+        if (ImGui::DragFloat2(ui::field("Bounties"), bounties, 0.005f, 0.0f, 1000.0f, "%.3g", ImGuiSliderFlags_AlwaysClamp)) {
+            card.defender_bounty = bounties[0];
+            card.attacker_bounty = bounties[1];
+        }
+        ImGui::SetItemTooltip("What is paid for 1000 damage. 0: not shown");
+    }
+    if (ui::section("Rounds")) show_rounds(card);
+    ImGui::PushID("fighters");
+    if (ui::section("Fighters", false)) show_fighters(card);
+    ImGui::PopID();
+}

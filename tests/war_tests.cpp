@@ -1,0 +1,174 @@
+// The battle card's numbers, the history of the map, and saving everything that is new.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+
+#include "animation/battle.hpp"
+#include "animation/mix.hpp"
+#include "animation/project.hpp"
+#include "animation/scene.hpp"
+#include "animation/timing.hpp"
+#include "animation/war_history.hpp"
+
+using namespace animation;
+
+static int failures = 0;
+#define CHECK(what) ((what) ? void() : (void)(++failures, std::printf("%s:%d failed: %s\n", __FILE__, __LINE__, #what)))
+
+static BattleCard three_rounds() {
+    BattleCard card;
+    card.rounds = {{5e6, 3e6, 301, 40}, {2e6, 9e6, 12, 302}, {4e6, 4.5e6, 250, 300}};
+    card.start = 100;
+    card.end = 400;
+    return card;
+}
+
+static void battle_numbers() {
+    const BattleCard card = three_rounds();
+    const BattleState before = battle_at(card, 0), after = battle_at(card, 1000);
+    CHECK(before.defender_damage == 0 && before.attacker_points == 0 && before.defender_won == 0);
+    CHECK(after.round == 2 && after.attacker_points == 300 && after.defender_points == 250);
+    CHECK(after.defender_won == 1 && after.attacker_won == 2);
+    CHECK(std::abs(after.defender_total - 11e6) < 1 && std::abs(after.attacker_total - 16.5e6) < 1);
+    BattleState last;
+    for (double frame = 90; frame < 420; frame += 0.5) {  // nothing ever goes backwards, and nobody wins a round early
+        const BattleState now = battle_at(card, frame);
+        CHECK(now.defender_total >= last.defender_total && now.attacker_total >= last.attacker_total);
+        CHECK(now.defender_won >= last.defender_won && now.attacker_won >= last.attacker_won);
+        if (now.round == last.round) CHECK(now.defender_points >= last.defender_points && now.attacker_points >= last.attacker_points);
+        if (now.defender_won + now.attacker_won == now.round) CHECK(now.left > 0 || frame < 100);
+        last = now;
+    }
+    CHECK(battle_at(card, 195).defender_won == 1);  // the result stays for a moment before the next round
+    CHECK(battle_at(card, 195).round == 0 && battle_at(card, 201).round == 1);
+
+    BattleCard live = card;  // still being fought: the last round has no winner
+    live.rounds = {{1, 2, 100, 40}};
+    CHECK(battle_at(live, 1000).defender_won == 0 && battle_at(live, 1000).defender_points == 100);
+    CHECK(battle_at(BattleCard{}, 50).round == 0);  // no rounds at all
+}
+
+static void short_numbers() {
+    CHECK(short_number(0) == "0" && short_number(999) == "999" && short_number(9970) == "9.97k");
+    CHECK(short_number(60.4e6) == "60.4M" && short_number(44e6) == "44M" && short_number(115500) == "115.5k");
+    CHECK(short_number(999999) == "1M" && short_number(1.02e9) == "1.02B" && short_number(6.9e6) == "6.9M");
+}
+
+static void it_gets_dark() {
+    const Night night{.on = true, .hour = 0, .speed = 1};
+    CHECK(darkness_at(night, 0, 0) == 1 && darkness_at(night, 12, 0) == 0);
+    CHECK(darkness_at(night, 0, 180) == 0 && darkness_at(night, 0, -180) == 0);
+    const Night evening{.on = true, .hour = 18.5f, .speed = 1};
+    CHECK(darkness_at(evening, 0, 30) > darkness_at(evening, 0, 0) && darkness_at(evening, 0, 0) > darkness_at(evening, 0, -30));
+    CHECK(std::abs(darkness_at(night, 24, 10) - darkness_at(night, 0, 10)) < 1e-4);
+}
+
+static std::string owner_after(const WarHistory& history, const std::string& region, const std::string& today, double time) {
+    std::string owner = history.start.contains(region) ? history.start.at(region) : today;
+    for (const OwnerMove& move : history.moves) if (move.region == region && move.time <= time) owner = move.owner;
+    return owner;
+}
+
+static void history_of_the_map() {
+    const std::map<std::string, std::string> now{{"x", "C"}, {"y", "A"}, {"z", "D"}};
+    const std::vector<OwnerChange> news{  // as the server sends it, newest first
+        {50, "x", "B", "C"}, {40, "y", "A", "B"},  // B won y, but A still has it today
+        {30, "z", "A", "B"},                       // B won z, and it went to D without any news
+        {20, "x", "A", "B"}, {5, "x", "Z", "A"}, {60, "gone", "A", "B"}, {99, "x", "C", "Q"}};
+    const WarHistory history = rebuild_history(news, now, 10, 90);
+    CHECK(owner_after(history, "x", "C", 10) == "A");
+    CHECK(owner_after(history, "x", "C", 25) == "B");
+    CHECK(owner_after(history, "x", "C", 90) == "C");
+    CHECK(owner_after(history, "y", "A", 45) == "B" && owner_after(history, "y", "A", 66) == "A");
+    CHECK(owner_after(history, "z", "D", 20) == "A" && owner_after(history, "z", "D", 31) == "B" && owner_after(history, "z", "D", 90) == "D");
+    CHECK(history.moves.size() == 6 && history.unclear == 2);
+    for (std::size_t i = 1; i < history.moves.size(); ++i) CHECK(history.moves[i - 1].time <= history.moves[i].time);
+}
+
+static void the_same_news_twice() {
+    const WarHistory history = rebuild_history({{1000, "x", "A", "B"}, {1060, "x", "A", "B"}}, {{"x", "B"}}, 0, 5000);
+    CHECK(history.moves.size() == 1 && history.unclear == 0);
+}
+
+static void mixing() {
+    const auto ones = [](std::size_t moments, float value) { return std::make_shared<const Samples>(moments * 2, value); };
+    Sound music{.file = "m", .kind = SoundKind::music, .start = 30, .end = 90};  // 1 to 3 seconds
+    const std::vector<Clip> alone{{&music, ones(10 * sound_rate, 0.5f)}};
+    const Samples all = mix(alone, 30, 0, 4 * sound_rate);
+    const auto at = [&](const Samples& samples, double seconds) { return samples[static_cast<std::size_t>(seconds * sound_rate) * 2]; };
+    CHECK(at(all, 0.9) == 0 && at(all, 1.1) == 0.5f && at(all, 2.9) == 0.5f && at(all, 3.1) == 0);
+
+    music.fade_in = 1;
+    CHECK(std::abs(at(mix(alone, 30, 0, 4 * sound_rate), 1.5) - 0.25f) < 0.001f);
+    music.fade_in = 0;
+    const std::vector<Clip> brief{{&music, ones(sound_rate, 0.5f)}};  // the file ends before the sound does
+    CHECK(at(mix(brief, 30, 0, 4 * sound_rate), 1.9) == 0.5f && at(mix(brief, 30, 0, 4 * sound_rate), 2.1) == 0);
+
+    // Music gives way to a voice, and comes back.
+    Sound voice{.file = "v", .kind = SoundKind::voice, .start = 60, .end = 66};
+    music.end = 200;
+    const std::vector<Clip> both{{&music, ones(10 * sound_rate, 0.5f)}, {&voice, ones(sound_rate, 0.1f)}};
+    const Samples spoken = mix(both, 30, 0, 5 * sound_rate);
+    CHECK(at(spoken, 1.5) == 0.5f && std::abs(at(spoken, 2.1) - 0.3f) < 0.01f && at(spoken, 4) == 0.5f);
+    // Cut into pieces it is still the same.
+    bool same = true;
+    for (std::int64_t first = 0; first < 5 * sound_rate; first += 7351) {
+        const Samples part = mix(both, 30, first, std::min<std::int64_t>(7351, 5 * sound_rate - first));
+        for (std::size_t i = 0; i < part.size(); ++i) same &= std::abs(part[i] - spoken[static_cast<std::size_t>(first) * 2 + i]) < 1e-5f;
+    }
+    CHECK(same);
+    const std::vector<Clip> loud(8, {&music, ones(10 * sound_rate, 0.5f)});
+    CHECK(std::ranges::all_of(mix(loud, 30, 0, 4 * sound_rate), [](float value) { return std::abs(value) <= 1; }));
+}
+
+static void dates() {
+    CHECK(seconds_of("1970-01-02T00:00:01.500Z") == 86401.5);
+    CHECK(seconds_of("nonsense") == 0 && seconds_of("2026-13-40T00:00:00Z") == 0);
+    CHECK(date_text(seconds_of("2026-12-29T09:42:08.951Z"), true) == "29 December 2026, 09:00");
+    CHECK(date_text(seconds_of("2024-02-29T23:59:59.000Z"), false) == "29 February 2024");
+}
+
+static void saved_and_opened() {
+    Scene scene;
+    Object& object = scene.add(Shape::battle, "Battle");
+    object.battle = three_rounds();
+    object.battle.title = "Gaza Strip";
+    object.battle.defender = "d";
+    object.battle.attacker = "a";
+    object.battle.resource = "diamonds";
+    object.battle.fighters = {{"Somebody", 5e5, true}, {"Else", 7, false}};
+    object.battle.defender_bounty = 0.5f;
+    object.battle.small = object.battle.show_graph = object.battle.show_fighters = true;
+    object.battle.show_clock = false;
+    Object& unit = scene.add(Shape::player, "Unit");
+    unit.player.is_unit = true;
+    unit.player.members = 19;
+    scene.shake = 0.5f;
+    scene.map.night = {.on = true, .hour = 3, .speed = 2, .lights = false};
+    scene.map.calendar = {.shown = true, .with_hour = true, .from = 1.5e9, .to = 1.6e9, .start = 10, .end = 90};
+    scene.sounds.push_back({.file = "/a/b.wav", .kind = SoundKind::voice, .start = 5, .end = 50, .volume = 0.7f, .skip = 1.5f, .fade_in = 0.2f, .fade_out = 0.3f});
+    Group& group = scene.add_group("Tank");
+    group.numbers = true;
+    group.hit = 1234;
+    const auto file = std::filesystem::temp_directory_path() / "war_tests_project.json";
+    save_project(scene, file);
+    CHECK(load_project(file) == scene);
+    std::filesystem::remove(file);
+
+    const auto frames = moments(scene, 0);
+    for (const std::int32_t frame : {5, 50, 100}) CHECK(std::ranges::find(frames, frame) != frames.end());
+}
+
+int main() {
+    battle_numbers();
+    history_of_the_map();
+    dates();
+    the_same_news_twice();
+    mixing();
+    short_numbers();
+    it_gets_dark();
+    saved_and_opened();
+    std::printf("%d failures\n", failures);
+    return failures != 0;
+}

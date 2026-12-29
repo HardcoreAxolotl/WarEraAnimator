@@ -1,0 +1,15 @@
+cmake-build-*/
+build/
+.idea/
+imgui.ini
+
+# Saved answers of War Era's server. They can hold private details.
+data/
+# Screenshots with real players and private chats, and a big video. Keep a copy of this folder yourself.
+refrences/
+# Films and unfinished sound of an export
+*.mp4
+*.sound
+
+# Its own git repository: https://github.com/majimawrks/warera-api-docs.git
+warera-api-docs/

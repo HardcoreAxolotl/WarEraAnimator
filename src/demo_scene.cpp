@@ -1,0 +1,232 @@
+#include "demo_scene.hpp"
+
+#include <string>
+
+#include "units.hpp"
+#include "warera/world.hpp"
+
+using namespace animation;
+
+namespace {
+
+// The ids of War Era's server.
+const std::string egypt = "6813b6d546e731854c7ac845", libya = "6813b6d546e731854c7ac852", greece = "6813b6d446e731854c7ac7e8";
+
+// Libya's regions.
+const std::string tripoli = "6813b7099403bc4170a5d975", fezzan = "6813b7099403bc4170a5d978", benghazi = "6adf5d232e32f1b904a1bc7d",
+                  jabal = "6813b7099403bc4170a5d97b", kufra = "6813b7099403bc4170a5d97e";
+
+constexpr double close_zoom = 92.0;  // of the camera, in pixels per degree
+
+Value place(double longitude, double latitude) {
+    const SkPoint point = warera::project(longitude, latitude);
+    return {point.x() * map_units, point.y() * map_units};
+}
+
+Group& add_group(Scene& scene, const std::string& unit, const std::string& name, const std::string& country, int count, Value from, Value to,
+                 int depart, int arrive) {
+    Group& group = scene.add_group(unit);
+    group.name = name;
+    group.country = country;
+    group.count = count;
+    group.length = units::find(unit)->map_size * units::board_scale;
+    group.from = from;
+    group.to = to;
+    group.depart = depart;
+    group.arrive = arrive;
+    return group;
+}
+
+void fight(Group& group, const Group& target, int from, int to) {
+    group.target = target.id;
+    group.fight_start = from;
+    group.fight_end = to;
+}
+
+void add_effect(Object& object, EffectKind kind, int start, int length) {
+    object.effects.push_back(make_effect(kind, start));
+    object.effects.back().end = start + length;
+}
+
+void add_sound(Scene& scene, const std::string& file, SoundKind kind, int start, int end, float volume) {
+    scene.sounds.push_back({.file = ASSETS_FOLDER "/demo/" + file, .kind = kind, .start = start, .end = end, .volume = volume});
+}
+
+}  // namespace
+
+// A made-up war over Libya: Egypt comes by land and Greece by sea, and they fight through the night.
+// It shows most of what the editor can do; delete what you do not need.
+Scene make_demo_scene() {
+    Scene scene;
+    scene.length = 480;
+    scene.background = {0.20f, 0.33f, 0.42f, 1.0f};
+
+    // ---------------------------------------------------------------- the world
+    // All of Libya is Libyan at the start, no matter who has it in the game today.
+    for (const std::string& region : {tripoli, fezzan, benghazi, jabal, kufra}) scene.map.start_owners[region] = libya;
+    scene.map.captures.push_back({.frame = 338, .length = 45, .region = jabal, .owner = egypt});
+    scene.map.captures.push_back({.frame = 362, .length = 40, .region = benghazi, .owner = greece});
+    scene.map.captures.push_back({.frame = 385, .length = 45, .region = kufra, .owner = egypt});
+    for (const std::string& enemy : {egypt, greece}) {
+        scene.map.relations.push_back({.frame = 0, .a = enemy, .b = libya, .relation = Relation::neutral, .announce = false});
+    }
+    scene.map.relations.push_back({.frame = 88, .a = egypt, .b = libya, .relation = Relation::war});
+    scene.map.relations.push_back({.frame = 175, .a = greece, .b = libya, .relation = Relation::war});
+    scene.map.looks[libya] = {.name = "", .own_color = false, .color = {}, .glow = true};
+
+    // It gets dark when the fight starts, and the sun rises on what is left. The date on the screen runs along with it.
+    scene.map.night = {.on = true, .hour = 11.0f, .speed = 1.3f, .lights = true};
+    constexpr double morning = 1798542000;  // 29 December 2026, 11:00
+    const double hours = scene.map.night.speed * scene.length / scene.frames_per_second;
+    scene.map.calendar = {.shown = true, .with_hour = true, .from = morning, .to = morning + hours * 3600, .start = 0, .end = scene.length};
+
+    // ---------------------------------------------------------------- cameras
+    // The film opens on the whole world, flies to the coast, and at the end shows what became of Libya.
+    const SkPoint middle = warera::project(23.6, 31.2);
+    const Camera battlefield{.x = middle.x(), .y = middle.y(), .zoom = close_zoom};
+    Object& overview = scene.add(Shape::camera, "Overview");
+    overview.view.set_key(0, Camera{.zoom = scene.width / 360.0}.value());
+    overview.view.set_key(50, battlefield.value());
+    overview.view.set_key(200, battlefield.value());
+    overview.view.set_key(300, Camera{.x = middle.x() - 0.2, .y = middle.y() + 0.3, .zoom = close_zoom * 1.2}.value());
+    overview.view.set_key(345, Camera{.x = middle.x() - 0.2, .y = middle.y() + 0.3, .zoom = close_zoom * 1.2}.value());
+    const SkPoint end = warera::project(19.0, 30.0);
+    overview.view.set_key(430, Camera{.x = end.x(), .y = end.y(), .zoom = close_zoom * 0.42}.value());
+
+    // ---------------------------------------------------------------- armies
+    Group& defenders = add_group(scene, "Tank", "Libya's tanks", libya, 8, place(17.8, 28.6), place(20.9, 30.4), 20, 135);
+    defenders.camp = Formation::echelon;
+    defenders.losses = 6;
+
+    Group& attackers = add_group(scene, "Tank", "Egypt's tanks", egypt, 8, place(28.6, 29.9), place(24.2, 30.3), 25, 140);
+    attackers.march = Formation::two_columns;
+    attackers.camp = Formation::wedge;
+    attackers.losses = 2;
+
+    Group& convoy = add_group(scene, "Truck", "Supplies", libya, 5, place(15.6, 28.2), place(19.6, 28.6), 60, 300);
+    convoy.via = {place(17.6, 27.8)};
+    convoy.flags = convoy.route = true;
+
+    // Crete is in the way, so they sail around it.
+    Group& fleet = add_group(scene, "Warship", "Greece's fleet", greece, 4, place(27.2, 35.9), place(21.0, 33.7), 0, 165);
+    fleet.camp = Formation::echelon;
+    fleet.face_ahead = false;
+    fleet.facing = 160;
+
+    Group& jets = add_group(scene, "Jet", "Air cover", egypt, 3, place(31.0, 32.6), place(24.0, 32.0), 100, 180);
+    jets.after = AfterArrival::circle;
+
+    // Where they come down, the picture shakes.
+    Group& missiles = add_group(scene, "Missile", "Missiles", greece, 4, place(21.0, 33.7), place(20.6, 30.5), 225, 262);
+    missiles.after = AfterArrival::explode;
+    missiles.camp = Formation::loose;
+    missiles.spacing = 1.6f;
+    missiles.start = 225;
+
+    fight(defenders, attackers, 140, 330);
+    fight(attackers, defenders, 140, 330);
+    fight(fleet, defenders, 185, 330);
+    attackers.numbers = defenders.numbers = true;  // the damage, above whoever is hit
+    attackers.hit = 52000;
+    defenders.hit = 38000;
+
+    // ---------------------------------------------------------------- the helicopter
+    // One unit by itself, on a path that was drawn by hand.
+    Object& helicopter = scene.add(Shape::unit, "Helicopter");
+    const units::UnitInfo& info = *units::find("Helicopter");
+    helicopter.unit = "Helicopter";
+    helicopter.on_map = true;
+    helicopter.width = info.map_size * units::board_scale;
+    helicopter.track(Property::color).base = {info.color.fR, info.color.fG, info.color.fB};
+    const int helicopter_id = helicopter.id;
+
+    // The graph of the path says how fast it flies: it nearly stops halfway, to look around.
+    Object& patrol = scene.add(Shape::path, "Patrol");
+    patrol.on_map = true;
+    patrol.outline = 3;
+    patrol.track(Property::color).base = {0.75f, 0.85f, 0.65f};
+    const Value start = place(16.8, 33.4);
+    patrol.track(Property::position).base = start;
+    for (const Value& point : {start, place(18.9, 32.6), place(19.2, 31.4), place(17.6, 31.5), place(16.2, 32.6)}) {
+        patrol.path.points.push_back({point[0] - start[0], point[1] - start[1]});
+    }
+    patrol.path.depart = 40;
+    patrol.path.arrive = 330;
+    patrol.path.line = PathLine::progress;
+    patrol.path.speed.points = {{0, 1}, {0.35f, 1.4f}, {0.5f, 0.1f}, {0.6f, 0.1f}, {0.75f, 1.4f}, {1, 1}};
+    scene.find(helicopter_id)->follows = patrol.id;
+    scene.find(helicopter_id)->face_travel = true;
+
+    // A second camera that stays with the helicopter for a moment, and then the film flies back to the first one.
+    Object& chase = scene.add(Shape::camera, "Helicopter camera");
+    chase.parent = helicopter_id;
+    chase.view.base = Camera{.zoom = 190}.value();
+    scene.cuts.push_back({.frame = 58, .camera = chase.id, .fly = 14});
+    scene.cuts.push_back({.frame = 98, .camera = overview.id, .fly = 20});
+
+    // ---------------------------------------------------------------- war cards
+    // The big one stands on the screen. All its numbers are made up; "Find real battles" fills in real ones.
+    Object& battle = scene.add(Shape::battle, "Battle of Jabal al Akhdar");
+    battle.width = 370;
+    battle.anchor = {1, 0.5f};  // from the middle of the right side
+    battle.track(Property::position).base = {-215, 10};
+    battle.start = 128;
+    battle.end = 385;
+    battle.battle = {.title = "Jabal al Akhdar",
+                     .defender = libya,
+                     .attacker = egypt,
+                     .resource = "",
+                     .rounds = {{41.2e6, 33.7e6, 300, 214}, {38.5e6, 52.9e6, 187, 300}, {29.8e6, 61.4e6, 96, 300}},
+                     .fighters = {},
+                     .defender_bounty = 0.05f,
+                     .attacker_bounty = 0.08f,
+                     .start = 140,
+                     .end = 330,
+                     .show_graph = true};
+    add_effect(battle, EffectKind::slide_in, 128, 18);
+    battle.effects.back().direction = 0;
+    battle.effects.back().amount = 460;
+    add_effect(battle, EffectKind::fade_out, 368, 17);
+
+    // The small one stands on the board, at the place that is fought for, like on the game's own map.
+    Object& landing = scene.add(Shape::battle, "Battle of Benghazi");
+    landing.on_map = true;
+    landing.width = 240;
+    landing.track(Property::position).base = place(19.0, 32.4);
+    landing.start = 185;
+    landing.end = 372;
+    landing.battle = {.title = "Benghazi",
+                      .defender = libya,
+                      .attacker = greece,
+                      .resource = "",
+                      .rounds = {{12.4e6, 21.6e6, 171, 300}, {9.1e6, 24.3e6, 122, 300}},
+                      .fighters = {},
+                      .start = 190,
+                      .end = 345,
+                      .small = true};
+    add_effect(landing, EffectKind::grow_in, 185, 14);
+    add_effect(landing, EffectKind::fade_out, 357, 15);
+
+    // ---------------------------------------------------------------- titles
+    const auto add_title = [&](const std::string& name, const std::string& text, int from, int to) {
+        Object& title = scene.add(Shape::text, name);
+        title.text = text;
+        title.height = 110;
+        title.outline = 8;
+        title.anchor = {0.5f, 0};  // in the UI, from the middle of the top
+        title.track(Property::position).base = {0, 150};
+        title.start = from;
+        title.end = to;
+        add_effect(title, EffectKind::reveal_in, from + 4, 24);
+        add_effect(title, EffectKind::fade_out, to - 16, 16);
+    };
+    add_title("Title", "War Era Animator", 0, 76);
+    add_title("Last words", "The coast has fallen", 400, scene.length);
+
+    // ---------------------------------------------------------------- sound
+    add_sound(scene, "music.ogg", SoundKind::music, 0, scene.length, 0.8f);
+    scene.sounds.back().fade_out = 1.5f;
+    add_sound(scene, "guns.ogg", SoundKind::effect, 140, 330, 0.6f);
+    add_sound(scene, "explosion.ogg", SoundKind::effect, 262, 340, 1.0f);
+    return scene;
+}
